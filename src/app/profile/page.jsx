@@ -15,6 +15,7 @@ import QrScanner from '../components/QrScanner';
 import ProfileInstructionsModal, {
   ProfileInstructionsTrigger,
 } from '../components/ProfileInstructionsModal';
+import ProfileCertificates from './components/ProfileCertificates';
 import { getCatalog } from '@/lib/catalogStore';
 import { supabase } from '@/lib/supabaseClient';
 import { FOOD_ADDONS } from '../accommodation/merchData';
@@ -451,6 +452,8 @@ export default function ProfilePage() {
         )}
         </div>
       </div>
+
+      <ProfileCertificates userId={user.id} uniqueCode={profile?.unique_code} />
 
       <Section title="Stay & Merch">
         <div className="glass-card mb-4 rounded-2xl p-6">

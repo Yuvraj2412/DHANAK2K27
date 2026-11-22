@@ -11,6 +11,7 @@ import LavaWorkshopTile from "./components/LavaWorkshopTile";
 import Dhanak3DTitle from "./components/Dhanak3DTitle";
 import IlluminatedTileBackdrop from "./components/IlluminatedTileBackdrop";
 import ChunkyImage from "./components/ChunkyImage";
+import CertificateNotification from "./components/CertificateNotification";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SPARK CURSOR CANVAS
@@ -1103,6 +1104,7 @@ export default function DhanakHomePage() {
       <AboutSection />
       <SideEventsSection />
       <AboutIISTSection />
+      <CertificateNotification />
     </div>
   );
 }

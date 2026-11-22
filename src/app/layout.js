@@ -40,7 +40,6 @@ import NetworkStatusToast from "./components/NetworkStatusToast";
 
 import CartToast from "./components/CartToast";
 
-import FetchTracker from "./components/FetchTracker";
 import DeferredExternalFonts from "./components/DeferredExternalFonts";
 
 import { AuthProvider } from "./context/AuthContext";
@@ -252,18 +251,32 @@ export const metadata = {
 
   icons: {
     icon: [
-      { url: '/assets/dhanak-logo.png?v=2027', type: 'image/png', sizes: '512x512' },
-      { url: '/icon.png?v=2027', type: 'image/png' },
-      { url: '/favicon.ico?v=2027', sizes: 'any' },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon-48.png', type: 'image/png', sizes: '48x48' },
+      { url: '/icon-96.png', type: 'image/png', sizes: '96x96' },
+      { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
     ],
-    shortcut: '/assets/dhanak-logo.png?v=2027',
-    apple: '/apple-icon.png?v=2027',
+    shortcut: '/favicon.ico',
+    apple: '/apple-icon.png',
   },
 };
 
 const STRUCTURED_DATA = {
   '@context': 'https://schema.org',
   '@graph': [
+    {
+      '@type': 'Organization',
+      name: 'Dhanak 2027 — IIST',
+      alternateName: ['DHANAK 2027', 'Dhanak Organizing Committee, IIST'],
+      url: 'https://www.dhanakiist.org',
+      logo: {
+        '@type': 'ImageObject',
+        url: 'https://www.dhanakiist.org/icon-192.png',
+        width: 192,
+        height: 192,
+      },
+      email: 'helpdesk.dhanak2027@gmail.com',
+    },
     {
       '@type': 'WebSite',
       name: 'Dhanak 2027',
@@ -295,6 +308,7 @@ const STRUCTURED_DATA = {
         '@type': 'Organization',
         name: 'Dhanak Organizing Committee, IIST',
         url: 'https://www.dhanakiist.org',
+        logo: 'https://www.dhanakiist.org/icon-192.png',
         email: 'helpdesk.dhanak2027@gmail.com',
       },
     },
@@ -347,13 +361,6 @@ export default function RootLayout({ children }) {
           />
         </noscript>
 
-        {/* Official Dhanak 2027 Festival Browser Tab Favicons (cache-busted to immediately override browser cache) */}
-        <link rel="icon" type="image/png" sizes="512x512" href="/assets/dhanak-logo.png?v=2027" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/assets/dhanak-logo.png?v=2027" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/assets/dhanak-logo.png?v=2027" />
-        <link rel="icon" href="/favicon.ico?v=2027" sizes="any" />
-        <link rel="shortcut icon" href="/assets/dhanak-logo.png?v=2027" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon.png?v=2027" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
@@ -385,8 +392,6 @@ export default function RootLayout({ children }) {
                 <CartToast />
 
                 <DeferredExternalFonts />
-
-                <FetchTracker />
 
                 <Navbar />
 

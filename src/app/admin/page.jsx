@@ -33,8 +33,6 @@ import { groupBySection } from '../lib/groupBySection';
 import { FOOD_ADDONS, STAY_DATES } from '../accommodation/merchData';
 import QrScanner from '../components/QrScanner';
 import useBodyScrollLock from '../hooks/useBodyScrollLock';
-import { supabase } from '@/lib/supabaseClient';
-import { useAuth } from '../context/AuthContext';
 import { downloadAsExcel } from '@/lib/exportExcel';
 import { labelWithDates, paidItemDates } from '@/lib/paidItemDates';
 import { DAY_PASSES } from '../data/festivalDays';
@@ -264,12 +262,33 @@ function inCartSummary(cartItems) {
 }
 
 export default function AdminPage() {
-  const { user, loading: authLoading } = useAuth();
   const [session, setSession] = useState(null); // { name, role, callsign }
+  const [checkingSession, setCheckingSession] = useState(true);
   const [codeword, setCodeword] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+
+  // Restore an existing standalone admin session cookie on load/refresh
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/login', { cache: 'no-store' })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (!active) return;
+        if (data?.success && data?.callsign) {
+          ADMIN_TOKEN = data.token || null;
+          setSession({ callsign: data.callsign, name: data.name, role: data.role });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Lock browser Back navigation on /admin so pressing Back stays on /admin
   // until the user explicitly navigates via the address bar (e.g. localhost:3000).
@@ -301,17 +320,10 @@ export default function AdminPage() {
         setAuthError('Codeword/callsign and password are required.');
         return;
       }
-      const { data: authSessionData } = await supabase.auth.getSession();
-      const accessToken = authSessionData?.session?.access_token;
-      if (!accessToken) {
-        setAuthError('You must be signed in with an admin account to access this.');
-        return;
-      }
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({ callsign: trimmed, password }),
       });
@@ -320,8 +332,10 @@ export default function AdminPage() {
         setAuthError(data.message || 'Invalid codeword or password.');
         return;
       }
+      ADMIN_TOKEN = data.token || null;
       const sessionData = { callsign: data.callsign, name: data.name, role: data.role };
       setSession(sessionData);
+      setPassword('');
     } finally {
       setAuthBusy(false);
     }
@@ -340,17 +354,8 @@ export default function AdminPage() {
               <h1 className="section-heading mb-6 text-3xl">
                 Admin Access
               </h1>
-              {authLoading ? (
-                <p className="text-sm text-white/50">Checking your session…</p>
-              ) : !user ? (
-                <div className="space-y-3">
-                  <p className="text-sm text-white/70">
-                    You need to be signed in with an admin account before the codeword/password will work.
-                  </p>
-                  <a href="/login" className="btn-primary block w-full text-center">
-                    Sign in
-                  </a>
-                </div>
+              {checkingSession ? (
+                <p className="text-sm text-white/50">Checking admin session…</p>
               ) : (
                 <form onSubmit={handleLogin} className="space-y-4">
                   <div>
@@ -399,7 +404,13 @@ export default function AdminPage() {
   return (
     <MotionConfig reducedMotion="always">
       <div className="admin-no-anim min-h-dvh bg-[#030508]">
-        <AdminDashboard session={session} onLogout={() => setSession(null)} />
+        <AdminDashboard
+          session={session}
+          onLogout={() => {
+            ADMIN_TOKEN = null;
+            setSession(null);
+          }}
+        />
       </div>
     </MotionConfig>
   );
@@ -410,10 +421,8 @@ const TABS = [
   { key: 'certificates', label: 'Certificates', icon: Award },
   { key: 'checkin', label: 'Check In', icon: QrCode },
   { key: 'catalog', label: 'Catalog', icon: Layers },
-  { key: 'tickets', label: 'Tickets', icon: Lock },
   { key: 'promo', label: 'Promo', icon: Sparkles },
   { key: 'logs', label: 'Logs', icon: ScrollText },
-  { key: 'admins', label: 'Admins', icon: ShieldCheck },
 ];
 
 const PROMO_FIELDS = [
@@ -519,10 +528,6 @@ function AdminDashboard({ session, onLogout }) {
   const [logsError, setLogsError] = useState('');
   const [logsLoaded, setLogsLoaded] = useState(false);
   const [logFilter, setLogFilter] = useState('changes'); // 'all' | 'changes' | 'login' | 'logout'
-  const [admins, setAdmins] = useState([]);
-  const [adminsLoading, setAdminsLoading] = useState(false);
-  const [adminsError, setAdminsError] = useState('');
-  const [adminsLoaded, setAdminsLoaded] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [catalogReady, setCatalogReady] = useState(false);
 
@@ -550,28 +555,9 @@ function AdminDashboard({ session, onLogout }) {
     setCatalogReady(true);
   };
 
-  // Every admin fetch (catalog, users, ...) needs ADMIN_TOKEN already set,
-  // but populating it is itself async (supabase.auth.getSession()) — firing
-  // those fetches from their own independent mount effects raced this one
-  // and regularly lost, sending the very first load out with no
-  // Authorization header and a guaranteed 401. tokenReady gates every
-  // data-loading effect below until the token is actually in hand.
-  const [tokenReady, setTokenReady] = useState(false);
-
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      ADMIN_TOKEN = data?.session?.access_token || null;
-      setTokenReady(true);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, authSession) => {
-      ADMIN_TOKEN = authSession?.access_token || null;
-    });
-    return () => sub?.subscription?.unsubscribe();
+    loadCatalogSets();
   }, []);
-
-  useEffect(() => {
-    if (tokenReady) loadCatalogSets();
-  }, [tokenReady]);
 
   const [catalogItems, setCatalogItems] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -592,32 +578,6 @@ function AdminDashboard({ session, onLogout }) {
   useEffect(() => {
     if (tab === 'promo' && !promoLoaded) loadPromo();
   }, [tab, promoLoaded]);
-
-  const [tickets, setTickets] = useState([]);
-  const [ticketsLoading, setTicketsLoading] = useState(false);
-  const [ticketsError, setTicketsError] = useState('');
-  const [ticketsLoaded, setTicketsLoaded] = useState(false);
-
-  const loadTicketsAdmin = async () => {
-    setTicketsLoading(true);
-    setTicketsError('');
-    try {
-      const res = await fetch('/api/admin/tickets', { headers: adminHeaders(session) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        setTicketsError(data.message || 'Failed to load tickets.');
-        return;
-      }
-      setTickets(data.data || []);
-      setTicketsLoaded(true);
-    } finally {
-      setTicketsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (tab === 'tickets' && !ticketsLoaded) loadTicketsAdmin();
-  }, [tab, ticketsLoaded]);
 
   const [toasts, setToasts] = useState([]);
   const pushToast = (message, tone = 'ok') => {
@@ -683,29 +643,6 @@ function AdminDashboard({ session, onLogout }) {
     if (tab === 'catalog' && !catalogLoaded) loadCatalog();
   }, [tab, catalogLoaded]);
 
-  const loadAdmins = async () => {
-    setAdminsLoading(true);
-    setAdminsError('');
-    try {
-      const res = await fetch('/api/admin/list', {
-        headers: adminHeaders(session),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setAdminsError(data.message || 'Failed to load admins.');
-        return;
-      }
-      setAdmins(data.data || []);
-      setAdminsLoaded(true);
-    } finally {
-      setAdminsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (tab === 'admins' && !adminsLoaded) loadAdmins();
-  }, [tab, adminsLoaded]);
-
   const loadLogs = async () => {
     setLogsLoading(true);
     setLogsError('');
@@ -749,8 +686,8 @@ function AdminDashboard({ session, onLogout }) {
   };
 
   useEffect(() => {
-    if (tokenReady) loadUsers();
-  }, [tokenReady]);
+    loadUsers();
+  }, []);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -758,7 +695,6 @@ function AdminDashboard({ session, onLogout }) {
     setRefreshing(true);
     try {
       if (tab === 'logs') await loadLogs();
-      else if (tab === 'admins') await loadAdmins();
       else if (tab === 'catalog') await loadCatalog();
       else await loadUsers();
     } finally {
@@ -1038,10 +974,11 @@ function AdminDashboard({ session, onLogout }) {
           {tab === 'certificates' && (
             <div>
               <CertificateManager
-                users={users}
                 catalog={CATALOG}
                 workshopIds={WORKSHOP_IDS}
                 session={session}
+                getHeaders={(extra) => adminHeaders(session, extra)}
+                pushToast={pushToast}
               />
             </div>
           )}
@@ -1049,22 +986,6 @@ function AdminDashboard({ session, onLogout }) {
           {tab === 'checkin' && (
             <div>
               <CheckInPanel session={session} pushToast={pushToast} users={users} onRefresh={loadUsers} />
-            </div>
-          )}
-
-          {tab === 'tickets' && (
-            <div>
-              <p className="mb-4 text-[10px] uppercase tracking-[0.2em] text-orange-400/80">
-                Read-only — the only place ticket ids exist. Managed directly in Supabase, not this
-                portal. Adding a workshop/event row there makes it appear (blank) in the Catalog tab.
-              </p>
-              {ticketsLoading && <p className="text-sm text-white/40">Loading tickets…</p>}
-              {ticketsError && (
-                <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                  {ticketsError}
-                </p>
-              )}
-              {!ticketsLoading && !ticketsError && <TicketsTable tickets={tickets} />}
             </div>
           )}
 
@@ -1160,36 +1081,6 @@ function AdminDashboard({ session, onLogout }) {
                       />
                     );
                   })}
-            </div>
-          )}
-
-          {tab === 'admins' && (
-            <div className="space-y-2">
-              {adminsLoading && <p className="text-sm text-white/40">Loading admins…</p>}
-              {adminsError && (
-                <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                  {adminsError}
-                </p>
-              )}
-              {!adminsLoading && !adminsError && admins.length === 0 && (
-                <p className="text-sm text-white/40">No admins found.</p>
-              )}
-              {!adminsLoading &&
-                !adminsError &&
-                admins.map((a) => (
-                  <div
-                    key={a.callsign}
-                    className="glass-card flex items-center justify-between gap-3 rounded-xl p-4 text-xs transition-colors hover:border-orange-500/20"
-                  >
-                    <div>
-                      <p className="font-semibold text-white">{a.name || 'Unnamed'}</p>
-                      <p className="font-mono text-white/40">{a.callsign}</p>
-                    </div>
-                    <span className="rounded-full border border-orange-500/30 bg-orange-500/10 px-3 py-1 text-[10px] uppercase tracking-wide text-amber-300">
-                      {a.role || 'Admin'}
-                    </span>
-                  </div>
-                ))}
             </div>
           )}
 
@@ -2364,7 +2255,7 @@ function CatalogItemRow({ item, session, expanded, onToggle, onCollapse, onSaved
         <div>
           <div className="border-t border-white/10 p-4">
               <p className="mb-3 text-[10px] uppercase tracking-[0.2em] text-white/30">
-                ID, price &amp; ticket are locked here — manage them from the Tickets tab
+                ID, price &amp; ticket are locked here — manage them directly in Supabase
               </p>
               <div className="mb-6 grid grid-cols-3 gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
                 <div>
@@ -3053,51 +2944,6 @@ function PromoEditor({ id, promo, session, pushToast, onSaved }) {
         >
           {saving ? 'Saving…' : 'Save Promo Settings'}
         </button>
-      </div>
-    </div>
-  );
-}
-
-
-function TicketsTable({ tickets }) {
-  if (tickets.length === 0) {
-    return <p className="text-sm text-white/40">No tickets yet — add rows directly in Supabase.</p>;
-  }
-  return (
-    <div className="glass-card overflow-hidden rounded-xl">
-      <div style={{ overflowX: 'auto' }}>
-        <table className="w-full border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-white/10 bg-white/[0.02] text-left">
-              {['ID', 'Type', 'Cost', 'Ticket ID'].map((h) => (
-                <th
-                  key={h}
-                  className="whitespace-nowrap px-3 py-2.5 text-[10px] uppercase tracking-[0.08em] text-white/40"
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {tickets.map((t, i) => (
-              <tr
-                key={t.id}
-                className="border-b border-white/5"
-                style={{ background: i % 2 === 1 ? 'rgba(255,255,255,0.015)' : 'transparent' }}
-              >
-                <td className="px-3 py-2 font-mono text-white/70">{t.id}</td>
-                <td className="px-3 py-2">
-                  <span className="rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] uppercase text-amber-300">
-                    {t.type}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-white/70">{t.cost || '—'}</td>
-                <td className="px-3 py-2 font-mono text-white/70">{t.ticket_id ?? '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </div>
   );
