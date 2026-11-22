@@ -627,7 +627,7 @@ function EventsSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 function WorkshopsSection() {
   return (
-    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-5xl mx-auto">
+    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-6xl mx-auto">
       <div className="mb-8 sm:mb-10 text-center">
         <p className="font-mono text-[10px] tracking-[0.45em] uppercase mb-2" style={{ color: "#FFB800" }}>
           Workshops · Registrations Open
@@ -655,9 +655,9 @@ function WorkshopsSection() {
         </p>
       </div>
 
-      {/* Featured 3 workshop tiles on home page; full lineup on /workshop */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-6xl mx-auto">
-        {DHANAK_WORKSHOPS.slice(0, 3).map((w) => (
+      {/* Featured 4 workshop tiles on home page; full lineup on /workshop */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
+        {DHANAK_WORKSHOPS.slice(0, 4).map((w) => (
           <LavaWorkshopTile key={w.id} workshop={w} />
         ))}
       </div>

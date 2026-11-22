@@ -288,6 +288,8 @@ const STRUCTURED_DATA = {
       name: 'Dhanak 2027 — Ember from Ashes',
       description:
         'The Annual Cultural Festival of the Indian Institute of Space Science and Technology (IIST), Valiamala, Thiruvananthapuram featuring workshops, competitions, and performances.',
+      startDate: '2026-12-20T09:00:00+05:30',
+      endDate: '2027-03-31T21:00:00+05:30',
       url: 'https://www.dhanakiist.org',
       image: 'https://www.dhanakiist.org/assets/dhanak-logo.png',
       eventAttendanceMode: 'https://schema.org/MixedEventAttendanceMode',
@@ -303,6 +305,18 @@ const STRUCTURED_DATA = {
           postalCode: '695547',
           addressCountry: 'IN',
         },
+      },
+      performer: {
+        '@type': 'Organization',
+        name: 'Dhanak 2027 · IIST Cultural & Technical Clubs',
+      },
+      offers: {
+        '@type': 'Offer',
+        url: 'https://www.dhanakiist.org/workshop',
+        price: '199',
+        priceCurrency: 'INR',
+        availability: 'https://schema.org/InStock',
+        validFrom: '2026-11-20T00:00:00+05:30',
       },
       organizer: {
         '@type': 'Organization',

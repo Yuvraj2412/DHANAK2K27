@@ -5,7 +5,7 @@ export default function robots() {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        allow: ['/', '/api/certificates/status'],
         disallow: [
           '/admin',
           '/foodfestadmin',
