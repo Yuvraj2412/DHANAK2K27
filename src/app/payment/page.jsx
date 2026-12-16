@@ -1,9 +1,15 @@
 'use client';
 
-import { Suspense, useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import {
+  Suspense,
+  useEffect,
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+} from 'react';
 import Link from 'next/link';
-import Script from 'next/script';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
   ShieldCheck,
   Lock,
@@ -14,21 +20,36 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
+  ExternalLink,
   RefreshCw,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import useProfile from '../hooks/useProfile';
-import { isProfileComplete, promptProfileCompletion } from '@/lib/profileCompletion';
-import { loadRazorpayScript, saveCheckoutSessionToStorage } from '@/lib/checkout';
-import { RAZORPAY_LOGO_DATA_URL } from '@/lib/razorpayLogo';
+import {
+  isProfileComplete,
+  promptProfileCompletion,
+} from '@/lib/profileCompletion';
+import {
+  PAYMENT_WINDOW_MS,
+  saveCheckoutSessionToStorage,
+  startTiqrCheckout,
+} from '@/lib/checkout';
 import { calculateCartPricing } from '@/lib/workshopCombos';
 import TeamRosterBuilder from '../components/TeamRosterBuilder';
+
+function formatCountdown(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 export default function PaymentGatewayPage() {
   return (
     <Suspense fallback={<PaymentSkeleton />}>
-      <RazorpayStandardCheckoutPage />
+      <TiqrCheckoutReviewPage />
     </Suspense>
   );
 }
@@ -37,141 +58,178 @@ function PaymentSkeleton() {
   return (
     <div className="min-h-screen bg-[#090B0E] flex items-center justify-center text-white">
       <p className="text-xs font-mono uppercase tracking-widest text-white/60">
-        Loading Razorpay Standard Checkout…
+        Loading TiQR Checkout…
       </p>
     </div>
   );
 }
 
-function RazorpayStandardCheckoutPage() {
+function TiqrCheckoutReviewPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { user } = useAuth();
-  const { items, clear } = useCart();
+  const { items, registeredIds } = useCart();
   const { profile } = useProfile();
 
   const [mounted, setMounted] = useState(false);
-  const [sdkReady, setSdkReady] = useState(false);
-  const [gatewayStatus, setGatewayStatus] = useState({
-    loading: true,
-    configured: false,
-    mode: 'unconfigured',
-    keyId: null,
-  });
-
   const [processing, setProcessing] = useState(false);
   const [processStep, setProcessStep] = useState('');
   const [errorBanner, setErrorBanner] = useState(null);
-  const [activeOrderId, setActiveOrderId] = useState('');
-  const [teamState, setTeamState] = useState({ teams: {}, isAllTeamsValid: true });
-  const [remainingSeconds, setRemainingSeconds] = useState(null);
+  const [teamState, setTeamState] = useState({
+    teams: {},
+    isAllTeamsValid: true,
+  });
 
-  const autoStartedRef = useRef(false);
-  const rzpInstanceRef = useRef(null);
-  const timerIntervalRef = useRef(null);
-  const paymentCompletedOrVerifyingRef = useRef(false);
+  // Tracks any in-flight TiQR booking from this browser session so pressing Back
+  // or letting the 5-minute window expire can NEVER cause a double-charge.
+  const [pendingBooking, setPendingBooking] = useState({
+    uid: '',
+    createdAt: 0,
+    paymentUrl: '',
+  });
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [checkingPending, setCheckingPending] = useState(false);
+  const [pendingNotice, setPendingNotice] = useState('');
 
-  const clearPaymentTimer = useCallback(() => {
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    setRemainingSeconds(null);
-  }, []);
+  const submittingRef = useRef(false);
+  const expiryReconciledRef = useRef(false);
+
+  const [fallbackSession, setFallbackSession] = useState({
+    items: [],
+    details: {},
+    email: '',
+    teams: null,
+  });
 
   useEffect(() => {
-    return () => {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    setMounted(true);
-    loadRazorpayScript().then((ok) => {
-      if (ok) setSdkReady(true);
-    });
-
-    fetch('/api/razorpay/create-order')
-      .then((res) => res.json())
-      .then((data) => {
-        setGatewayStatus({
-          loading: false,
-          configured: Boolean(data?.configured),
-          mode: data?.mode || 'unconfigured',
-          keyId: data?.keyId || null,
-        });
-      })
-      .catch(() => {
-        setGatewayStatus((prev) => ({ ...prev, loading: false }));
-      });
-  }, []);
-
-  // Resolve cart items from CartContext or saved checkout session in localStorage
-  const displayItems = useMemo(() => {
-    if (items && items.length > 0) return items;
-
-    if (typeof window !== 'undefined') {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
       try {
-        const stored = window.localStorage.getItem('selected_workshops_meta');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    return [
-      {
-        id: 'basic-uav-tech',
-        kind: 'workshop',
-        title: 'Basic UAV Technology and Careers in the UAV Domain',
-        subtitle: '27th December 2026 · Online Live Workshop',
-        qty: 1,
-        unitPrice: 349,
-      },
-    ];
-  }, [items]);
-
-  // Resolve attendee details from localStorage or profile/auth
-  const attendeeDetails = useMemo(() => {
-    let storedDetails = {};
-    if (typeof window !== 'undefined') {
-      try {
-        storedDetails = JSON.parse(
+        const meta = JSON.parse(
+          window.localStorage.getItem('selected_workshops_meta') || '[]'
+        );
+        const det = JSON.parse(
           window.localStorage.getItem('registration_details') || '{}'
         );
-      } catch {
-        storedDetails = {};
-      }
-    }
+        const email = window.localStorage.getItem('registration_email') || '';
+        const storedTeams = JSON.parse(
+          window.localStorage.getItem('dhanak_draft_teams') || 'null'
+        );
+        const storedUid = window.localStorage.getItem('tiqr_booking_uid') || '';
+        const storedCreatedAt =
+          Number(window.localStorage.getItem('tiqr_booking_created_at')) || 0;
+        const storedPayUrl =
+          window.localStorage.getItem('tiqr_booking_payment_url') || '';
 
-    return {
-      name:
-        storedDetails.name ||
-        profile?.name ||
-        user?.user_metadata?.name ||
-        'Dhanak Participant',
-      email:
-        storedDetails.email ||
-        user?.email ||
-        (typeof window !== 'undefined'
-          ? window.localStorage.getItem('registration_email')
-          : '') ||
-        '',
-      phone: storedDetails.phone || profile?.phone || '',
-      college: storedDetails.college || profile?.college || '',
-      college_id: storedDetails.college_id || profile?.college_id || '',
-      aadhaar_number:
-        storedDetails.aadhaar_number || profile?.aadhaar_number || '',
-      city: storedDetails.city || profile?.city || '',
-      gender: storedDetails.gender || profile?.gender || '',
-      userId: storedDetails.userId || user?.id || '',
+        setFallbackSession({
+          items: Array.isArray(meta) ? meta : [],
+          details: det && typeof det === 'object' ? det : {},
+          email,
+          teams: storedTeams,
+        });
+
+        if (storedUid) {
+          setPendingBooking({
+            uid: storedUid,
+            createdAt: storedCreatedAt,
+            paymentUrl: storedPayUrl,
+          });
+          if (storedCreatedAt > 0) {
+            setRemainingMs(
+              Math.max(0, storedCreatedAt + PAYMENT_WINDOW_MS - Date.now())
+            );
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setMounted(true);
+    });
+    return () => {
+      active = false;
     };
-  }, [profile, user]);
+  }, []);
+
+  // Reconciles an existing pending TiQR booking directly with TiQR servers.
+  const verifyPendingBooking = useCallback(
+    async (uid, { silent = false } = {}) => {
+      const cleanUid = String(uid || '').trim();
+      if (!cleanUid) return { confirmed: false };
+      if (!silent) {
+        setCheckingPending(true);
+        setPendingNotice('Checking previous booking status with TiQR…');
+      }
+      try {
+        const res = await fetch(
+          `/api/tiqr/verify-booking?uid=${encodeURIComponent(cleanUid)}`
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success && data.confirmed) {
+          setPendingNotice(
+            'Payment confirmed by TiQR! Redirecting to issue your pass…'
+          );
+          router.push(`/payment-success?uid=${encodeURIComponent(cleanUid)}`);
+          return { confirmed: true, data };
+        }
+        if (data.terminal_failure) {
+          window.localStorage.removeItem('tiqr_booking_uid');
+          window.localStorage.removeItem('tiqr_booking_created_at');
+          window.localStorage.removeItem('tiqr_booking_payment_url');
+          setPendingBooking({ uid: '', createdAt: 0, paymentUrl: '' });
+          if (!silent) {
+            setPendingNotice(
+              `Previous TiQR session ended (${data.status || data.payment_status || 'failed'}). You can safely start a fresh payment.`
+            );
+          }
+          return { confirmed: false, terminalFailure: true, data };
+        }
+        if (!silent) {
+          setPendingNotice(
+            `TiQR currently reports "${data.status || 'pending_payment'}". If you just approved UPI, wait 10–15 seconds and check again.`
+          );
+        }
+        return { confirmed: false, data };
+      } catch {
+        if (!silent) {
+          setPendingNotice(
+            'Could not reach TiQR right now to verify your previous booking. Please try again.'
+          );
+        }
+        return { confirmed: false, error: true };
+      } finally {
+        if (!silent) setCheckingPending(false);
+      }
+    },
+    [router]
+  );
+
+  // Live 5-minute countdown for an existing pending TiQR booking + automatic
+  // boundary check right when the 5:00 timer hits 00:00.
+  useEffect(() => {
+    if (!pendingBooking.uid || !pendingBooking.createdAt) return;
+    expiryReconciledRef.current = false;
+
+    const tick = () => {
+      const left = Math.max(
+        0,
+        pendingBooking.createdAt + PAYMENT_WINDOW_MS - Date.now()
+      );
+      setRemainingMs(left);
+      if (left === 0 && !expiryReconciledRef.current) {
+        expiryReconciledRef.current = true;
+        verifyPendingBooking(pendingBooking.uid, { silent: true });
+      }
+    };
+
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [pendingBooking.uid, pendingBooking.createdAt, verifyPendingBooking]);
+
+  const displayItems = useMemo(() => {
+    if (items && items.length > 0) return items;
+    return fallbackSession.items || [];
+  }, [items, fallbackSession.items]);
 
   const pricing = useMemo(
     () => calculateCartPricing(displayItems),
@@ -181,768 +239,547 @@ function RazorpayStandardCheckoutPage() {
   const normalizedDisplayItems = pricing.normalizedItems;
   const totalAmount = pricing.finalTotal;
 
-  /**
-   * Official Razorpay Standard Checkout Flow:
-   * Step 1.2: Create Order on Server (`POST /api/razorpay/create-order`)
-   * Step 1.3: Open Razorpay Standard Checkout (`https://checkout.razorpay.com/v1/checkout.js`)
-   * Step 1.4 & 1.5: Verify HMAC-SHA256 Signature on Server (`POST /api/razorpay/verify`)
-   * Step 1.6: Redirect to `/payment-success` & issue passes
-   */
-  const handleRazorpayCheckout = useCallback(async () => {
-    if (processing) return;
+  // Guard against paying again for an item already confirmed on this account
+  const alreadyOwnedItems = useMemo(() => {
+    if (!registeredIds || registeredIds.size === 0) return [];
+    return normalizedDisplayItems.filter((item) => registeredIds.has(item.id));
+  }, [normalizedDisplayItems, registeredIds]);
+
+  const attendeeDetails = useMemo(
+    () => ({
+      name: profile?.name || fallbackSession.details?.name || '',
+      email:
+        user?.email ||
+        fallbackSession.details?.email ||
+        fallbackSession.email ||
+        '',
+      phone: profile?.phone || fallbackSession.details?.phone || '',
+      college: profile?.college || fallbackSession.details?.college || '',
+      college_id:
+        profile?.college_id || fallbackSession.details?.college_id || '',
+      aadhaar_number:
+        profile?.aadhaar_number ||
+        fallbackSession.details?.aadhaar_number ||
+        '',
+      city: profile?.city || fallbackSession.details?.city || '',
+      gender: profile?.gender || fallbackSession.details?.gender || '',
+      userId: user?.id || fallbackSession.details?.userId || '',
+      unique_code:
+        profile?.unique_code || fallbackSession.details?.unique_code || '',
+    }),
+    [profile, user, fallbackSession]
+  );
+
+  const activeTeams = useMemo(() => {
+    if (teamState.teams && Object.keys(teamState.teams).length > 0) {
+      return teamState.teams;
+    }
+    return fallbackSession.teams || null;
+  }, [teamState.teams, fallbackSession.teams]);
+
+  const handleProceedToTiqr = useCallback(async () => {
+    if (submittingRef.current) return;
     setErrorBanner(null);
 
-    if (!user) {
-      router.push('/login?redirect=/cart');
+    if (normalizedDisplayItems.length === 0) {
+      setErrorBanner('Your cart is empty. Add items before proceeding.');
       return;
     }
 
-    const isFoodOnly =
-      displayItems.length > 0 && displayItems.every((i) => i.kind === 'food');
-
-    if (!isFoodOnly && !isProfileComplete(attendeeDetails) && !isProfileComplete(profile)) {
-      setErrorBanner({
-        title: 'Profile Incomplete',
-        message:
-          'Please complete your profile (Full Name, Phone, College, College ID, 12-digit Aadhaar, and Gender) before registering for workshops or events.',
-      });
-      promptProfileCompletion();
+    if (alreadyOwnedItems.length > 0) {
+      setErrorBanner(
+        `You are already registered for: ${alreadyOwnedItems.map((i) => i.title || i.id).join(', ')}. Please remove already-owned items from your cart before paying.`
+      );
       return;
     }
 
-    // Trigger check: verify all teams are complete or explicitly permitted
+    if (profile && !isProfileComplete(profile)) {
+      promptProfileCompletion(router, '/payment');
+      return;
+    }
+
+    if (
+      !attendeeDetails.name ||
+      !attendeeDetails.email ||
+      !attendeeDetails.phone
+    ) {
+      setErrorBanner(
+        'Attendee name, email, and phone number are required before launching TiQR Checkout.'
+      );
+      return;
+    }
+
     if (!teamState.isAllTeamsValid) {
-      setErrorBanner({
-        title: 'Team Roster Incomplete',
-        message:
-          'Please complete all required team members or check the confirmation box to proceed with an incomplete team.',
-      });
+      setErrorBanner(
+        'Please complete your team roster or confirm proceeding with an incomplete team.'
+      );
       return;
     }
 
+    submittingRef.current = true;
     setProcessing(true);
-    setProcessStep('Creating Razorpay order on server…');
 
     try {
-      // Save checkout snapshot in localStorage so /payment-success has full context
-      saveCheckoutSessionToStorage(normalizedDisplayItems, attendeeDetails, teamState.teams);
-
-      // Step 1: Load official Razorpay checkout.js script
-      const scriptLoaded = await loadRazorpayScript();
-      if (!scriptLoaded || typeof window.Razorpay !== 'function') {
-        throw new Error(
-          'Razorpay Checkout SDK failed to load. Please check your internet connection and try again.'
-        );
-      }
-      setSdkReady(true);
-
-      // Step 2: Create Razorpay Order on the backend (`POST /api/razorpay/create-order`)
-      const orderRes = await fetch('/api/razorpay/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: totalAmount,
-          currency: 'INR',
-          receipt: `dhn_${Date.now()}`,
-          items: normalizedDisplayItems,
-          customer: attendeeDetails,
-          notes: {
-            email: attendeeDetails.email,
-            name: attendeeDetails.name,
-            phone: attendeeDetails.phone,
-            college: attendeeDetails.college,
-            college_id: attendeeDetails.college_id,
-            user_id: attendeeDetails.userId,
-            workshop_ids: normalizedDisplayItems.map((i) => i.id).join(','),
-          },
-        }),
-      });
-
-      const orderData = await orderRes.json().catch(() => ({}));
-
-      if (!orderRes.ok || !orderData.success) {
-        throw new Error(
-          orderData.message ||
-            'Could not create Razorpay order. Please check your API keys in .env.local.'
-        );
-      }
-
-      // Handle ₹0 (Free) orders directly
-      if (orderData.free) {
-        const freeUid = orderData.orderId || `free_${Date.now()}`;
-        window.localStorage.setItem('tiqr_booking_uid', freeUid);
-        await clear();
-        router.push(`/payment-success?uid=${encodeURIComponent(freeUid)}`);
-        return;
-      }
-
-      setActiveOrderId(orderData.orderId);
-      window.localStorage.setItem('razorpay_order_id', orderData.orderId);
-      setProcessStep('Opening Razorpay Standard Checkout…');
-
-      const itemSummary = displayItems
-        .map((i) => i.title)
-        .filter(Boolean)
-        .join(', ')
-        .slice(0, 240);
-
-      const timeoutSecs = Number(orderData.timeoutSeconds) || 300; // 5 minutes
-      const expiresAtMs =
-        Number(orderData.expiresAt) || Date.now() + timeoutSecs * 1000;
-      paymentCompletedOrVerifyingRef.current = false;
-
-      // Step 3: Configure Official Razorpay Standard Checkout Options
-      const options = {
-        key:
-          orderData.keyId ||
-          gatewayStatus.keyId ||
-          process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-        amount: orderData.amount, // Amount in currency subunits (paise)
-        currency: orderData.currency || 'INR',
-        name: 'Dhanak 2027 · IIST',
-        description: itemSummary || 'Dhanak 2027 Fest Registration & Passes',
-        image: RAZORPAY_LOGO_DATA_URL,
-        order_id: orderData.orderId,
-        timeout: timeoutSecs, // Official Razorpay 5-minute (300s) payment window
-        prefill: {
-          name: attendeeDetails.name || '',
-          email: attendeeDetails.email || '',
-          contact: String(attendeeDetails.phone || '')
-            .replace(/\D/g, '')
-            .slice(-10),
-        },
-        notes: {
-          email: attendeeDetails.email || '',
-          name: attendeeDetails.name || '',
-          phone: attendeeDetails.phone || '',
-          college: attendeeDetails.college || '',
-          college_id: attendeeDetails.college_id || '',
-          workshop_ids: displayItems
-            .map((i) => i.id)
-            .join(',')
-            .slice(0, 240),
-        },
-        theme: {
-          color: '#FF4500',
-        },
-        modal: {
-          confirm_close: true,
-          ondismiss: function () {
-            if (paymentCompletedOrVerifyingRef.current) return;
-            clearPaymentTimer();
-            setProcessing(false);
-            setProcessStep('');
-          },
-        },
-        // Step 4 & 5: Handle successful payment & verify HMAC-SHA256 signature on server
-        handler: async function (response) {
-          paymentCompletedOrVerifyingRef.current = true;
-          clearPaymentTimer();
-          try {
-            setProcessing(true);
-            setProcessStep('Verifying payment signature with Razorpay…');
-
-            const {
-              razorpay_payment_id,
-              razorpay_order_id,
-              razorpay_signature,
-            } = response;
-
-            window.localStorage.setItem(
-              'razorpay_payment_id',
-              razorpay_payment_id || ''
-            );
-            window.localStorage.setItem(
-              'razorpay_order_id',
-              razorpay_order_id || ''
-            );
-            window.localStorage.setItem(
-              'razorpay_signature',
-              razorpay_signature || ''
-            );
-            window.localStorage.setItem(
-              'tiqr_booking_uid',
-              razorpay_payment_id || ''
-            );
-
-            const verifyRes = await fetch('/api/razorpay/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id,
-                razorpay_payment_id,
-                razorpay_signature,
-                email: attendeeDetails.email,
-                user_id: attendeeDetails.userId,
-                workshop_ids: normalizedDisplayItems.map((i) => i.id),
-                items: normalizedDisplayItems,
-                details: attendeeDetails,
-                amount: totalAmount,
-                teams: teamState.teams || null,
-              }),
-            });
-
-            const verifyData = await verifyRes.json().catch(() => ({}));
-
-            if (!verifyRes.ok || !verifyData.success || !verifyData.verified) {
-              throw new Error(
-                verifyData.message ||
-                  'Payment signature verification failed. Please contact support with your Payment ID: ' +
-                    razorpay_payment_id
-              );
-            }
-
-            setProcessStep('Payment verified! Generating your fest passes…');
-            await clear();
-
-            const query = new URLSearchParams({
-              uid: razorpay_payment_id,
-              order_id: razorpay_order_id,
-              signature: razorpay_signature,
-            });
-            router.push(`/payment-success?${query.toString()}`);
-          } catch (verifyErr) {
-            setProcessing(false);
-            setProcessStep('');
-            const failQuery = new URLSearchParams({
-              order_id: response?.razorpay_order_id || '',
-              payment_id: response?.razorpay_payment_id || '',
-              reason:
-                verifyErr.message ||
-                'Could not verify payment signature. Please check your profile or contact support.',
-            });
-            router.push(`/payment-failure?${failQuery.toString()}`);
-          }
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzpInstanceRef.current = rzp;
-
-      // Official Step: Handle payment failure event from Razorpay Standard Checkout
-      rzp.on('payment.failed', function (response) {
-        if (paymentCompletedOrVerifyingRef.current) return;
-        clearPaymentTimer();
-        const errInfo = response?.error || {};
-        const reason =
-          errInfo.description ||
-          errInfo.reason ||
-          'Your payment could not be completed.';
-        const failureQuery = new URLSearchParams({
-          order_id: errInfo.metadata?.order_id || orderData.orderId || '',
-          payment_id: errInfo.metadata?.payment_id || '',
-          reason: reason,
-          code: errInfo.code || '',
+      // Double-payment boundary guard: if a previous TiQR booking exists in
+      // localStorage (e.g. user pressed Back or paid right at the 5-minute mark),
+      // check TiQR first before creating a brand-new booking!
+      if (pendingBooking.uid) {
+        setProcessStep('Checking previous TiQR booking to prevent duplicate payment…');
+        const check = await verifyPendingBooking(pendingBooking.uid, {
+          silent: true,
         });
-        setProcessing(false);
-        setProcessStep('');
-        router.push(`/payment-failure?${failureQuery.toString()}`);
-      });
-
-      // Start 5-Minute (300s) Wall-Clock Payment Window Countdown + Boundary Race Catch
-      clearPaymentTimer();
-      setRemainingSeconds(timeoutSecs);
-      timerIntervalRef.current = setInterval(async () => {
-        if (paymentCompletedOrVerifyingRef.current) {
-          clearPaymentTimer();
+        if (check.confirmed) {
           return;
         }
-        const secsLeft = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
-        setRemainingSeconds(secsLeft);
+      }
 
-        if (secsLeft <= 0) {
-          clearPaymentTimer();
-          if (paymentCompletedOrVerifyingRef.current) return;
-
-          // Close the Razorpay modal if still open
-          try {
-            rzpInstanceRef.current?.close();
-          } catch {
-            // ignore
-          }
-
-          // THE BOUNDARY CATCH: What if the user paid right as the 5-minute timer ended?
-          // Reconcile the order directly with Razorpay servers before cancelling!
-          setProcessing(true);
-          setProcessStep('5-minute window ended — checking for boundary payment…');
-
-          try {
-            const reconRes = await fetch('/api/razorpay/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                reconcile: true,
-                order_id: orderData.orderId,
-                email: attendeeDetails.email,
-                user_id: attendeeDetails.userId,
-                workshop_ids: normalizedDisplayItems.map((i) => i.id),
-                items: normalizedDisplayItems,
-                details: attendeeDetails,
-                amount: totalAmount,
-                teams: teamState.teams || null,
-              }),
-            });
-            const reconData = await reconRes.json().catch(() => ({}));
-
-            if (reconRes.ok && reconData.verified && reconData.paymentId) {
-              // User paid right at the 5:00 buzzer! Honor the payment & issue pass!
-              paymentCompletedOrVerifyingRef.current = true;
-              window.localStorage.setItem('razorpay_payment_id', reconData.paymentId);
-              window.localStorage.setItem('razorpay_order_id', orderData.orderId);
-              window.localStorage.setItem('tiqr_booking_uid', reconData.paymentId);
-              setProcessStep('Boundary payment confirmed! Generating your fest passes…');
-              await clear();
-              const successQuery = new URLSearchParams({
-                uid: reconData.paymentId,
-                order_id: orderData.orderId,
-                reconciled: '1',
-              });
-              router.push(`/payment-success?${successQuery.toString()}`);
-              return;
-            }
-          } catch {
-            // Proceed to timeout cancellation below
-          }
-
-          setProcessing(false);
-          setProcessStep('');
-          const timeoutQuery = new URLSearchParams({
-            order_id: orderData.orderId || '',
-            code: 'PAYMENT_TIMEOUT',
-            reason:
-              'Payment window expired (5:00 timeout). Your order was automatically cancelled because payment was not completed within 5 minutes.',
-          });
-          router.push(`/payment-failure?${timeoutQuery.toString()}`);
-        }
-      }, 1000);
-
-      rzp.open();
+      setProcessStep('Creating secure TiQR booking…');
+      saveCheckoutSessionToStorage(
+        normalizedDisplayItems,
+        attendeeDetails,
+        activeTeams
+      );
+      await startTiqrCheckout(
+        normalizedDisplayItems,
+        attendeeDetails,
+        activeTeams
+      );
     } catch (err) {
+      console.warn('[TiQR Checkout] Error:', err?.message || err);
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'Unable to initiate TiQR checkout. Please try again.'
+      );
+      submittingRef.current = false;
       setProcessing(false);
       setProcessStep('');
-      setErrorBanner({
-        title: 'Unable to Initiate Razorpay Checkout',
-        message: err.message || 'Something went wrong starting the payment.',
-      });
     }
   }, [
-    attendeeDetails,
-    clear,
-    clearPaymentTimer,
-    displayItems,
     normalizedDisplayItems,
-    gatewayStatus.keyId,
-    processing,
+    alreadyOwnedItems,
+    profile,
     router,
-    teamState,
-    totalAmount,
+    attendeeDetails,
+    teamState.isAllTeamsValid,
+    pendingBooking.uid,
+    verifyPendingBooking,
+    activeTeams,
   ]);
 
   if (!mounted) {
     return <PaymentSkeleton />;
   }
 
-  return (
-    <div
-      data-no-lava="true"
-      className="min-h-screen bg-[#090B0E] text-white pt-20 pb-16 px-4 sm:px-6"
-    >
-      {/* Official Razorpay Standard Checkout JS SDK */}
-      <Script
-        src="https://checkout.razorpay.com/v1/checkout.js"
-        strategy="lazyOnload"
-        onLoad={() => setSdkReady(true)}
-      />
+  const hasPendingSession = Boolean(pendingBooking.uid);
+  const isSessionExpired =
+    hasPendingSession && pendingBooking.createdAt > 0 && remainingMs === 0;
 
-      <div className="mx-auto max-w-4xl">
-        {/* Top Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-          <div className="flex items-center gap-3">
+  return (
+    <div className="min-h-screen bg-[#07080B] text-white pt-24 pb-20 px-4 sm:px-6 relative overflow-hidden">
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_75%_45%_at_50%_-15%,rgba(255,107,0,0.12),transparent_60%)]" />
+
+      <div className="relative z-10 mx-auto max-w-5xl">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+          <div>
             <Link
               href="/cart"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#12151B] text-white/80 hover:border-orange-500/40"
-              title="Back to Cart"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-white/55 hover:text-orange-400 transition-colors mb-2"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Cart
             </Link>
-            <div>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-orange-400">
-                Dhanak 2027 · Official Razorpay Integration
-              </p>
-              <h1 className="text-lg sm:text-xl font-bold text-white">
-                Standard Checkout
-              </h1>
-            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              Secure Payment Gateway
+            </h1>
+            <p className="text-xs sm:text-sm text-white/55 mt-1">
+              Review your Dhanak 2027 passes and continue to the official TiQR Events payment portal.
+            </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {!gatewayStatus.loading && (
-              <div
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-mono uppercase tracking-wider ${
-                  gatewayStatus.mode === 'live'
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                    : gatewayStatus.mode === 'test'
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      : 'border-orange-500/30 bg-orange-500/10 text-orange-300'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    gatewayStatus.mode === 'live'
-                      ? 'bg-emerald-400'
-                      : gatewayStatus.mode === 'test'
-                        ? 'bg-amber-400'
-                        : 'bg-orange-400'
+          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-300">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Powered by TiQR Events</span>
+          </div>
+        </div>
+
+        {/* Pending / 5-Minute Session Recovery Banner */}
+        {hasPendingSession && (
+          <div
+            className={`mb-6 rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              isSessionExpired
+                ? 'border-red-500/35 bg-red-500/10'
+                : 'border-amber-500/35 bg-amber-500/10'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                <Clock
+                  className={`h-4 w-4 ${
+                    isSessionExpired ? 'text-red-400' : 'text-amber-400'
                   }`}
                 />
-                <span>
-                  {gatewayStatus.mode === 'live'
-                    ? 'Razorpay Live'
-                    : gatewayStatus.mode === 'test'
-                      ? 'Razorpay Test Mode'
-                      : 'Awaiting API Keys'}
+                <span className={isSessionExpired ? 'text-red-300' : 'text-amber-300'}>
+                  {isSessionExpired
+                    ? 'Previous 5-Min Payment Window Expired'
+                    : `Pending TiQR Payment Session · ${formatCountdown(remainingMs)} left`}
                 </span>
               </div>
-            )}
-
-            <div className="hidden sm:flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>PCI-DSS Compliant</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Main Two-Column Layout */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left Column: Order Summary & Attendee Details */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-xl border border-white/10 bg-[#111318] p-5">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3.5 mb-3.5">
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-white/45">
-                    {activeOrderId ? 'Razorpay Order ID' : 'Order Status'}
-                  </p>
-                  <p className="font-mono text-xs font-semibold text-white/90">
-                    {activeOrderId || 'Ready to Create Order'}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-white/45">
-                    Total Payable
-                  </p>
-                  <p className="text-xl font-bold text-orange-400">
-                    ₹{totalAmount}
-                  </p>
-                </div>
-              </div>
-
-                {/* Cart Items Breakdown */}
-              <div className="space-y-2.5 mb-4">
-                {normalizedDisplayItems.map((item, idx) => (
-                  <div
-                    key={item.id || idx}
-                    className="flex items-start justify-between rounded-lg border border-white/5 bg-[#0B0D11] p-3 text-xs"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <p className="font-semibold text-white line-clamp-2">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-white/45 mt-0.5">
-                        Qty: {item.qty || 1}
-                      </p>
-                    </div>
-                    <span className="font-mono font-semibold text-orange-300 whitespace-nowrap">
-                      ₹{(item.unitPrice || 0) * (item.qty || 1)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="border-t border-white/10 pt-3 space-y-1.5 text-xs">
-                <div className="flex justify-between text-white/60">
-                  <span>Subtotal</span>
-                  <span className="font-mono">₹{pricing.originalSubtotal}.00</span>
-                </div>
-                {pricing.appliedCombos.map((combo) => (
-                  <div key={combo.id} className="flex justify-between gap-2 text-emerald-400">
-                    <span className="truncate">✓ {combo.name}</span>
-                    <span className="font-mono shrink-0">-₹{combo.savings}.00</span>
-                  </div>
-                ))}
-                <div className="flex justify-between text-white/60">
-                  <span>Currency</span>
-                  <span className="font-mono text-white/80">
-                    INR ({totalAmount * 100} paise)
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-white/10 pt-2 text-sm font-bold text-white">
-                  <span>Amount Payable</span>
-                  <span className="font-mono text-orange-400">
-                    ₹{totalAmount}.00
-                  </span>
-                </div>
-              </div>
-
-              {/* Attendee Info */}
-              <div className="mt-4 rounded-lg border border-white/10 bg-[#0B0D11] p-3 text-xs space-y-1">
-                <p className="text-[10px] font-mono uppercase tracking-wider text-orange-400">
-                  Registrant Details (Prefilled in Razorpay)
-                </p>
-                <p className="font-semibold text-white truncate">
-                  {attendeeDetails.name}
-                </p>
-                {attendeeDetails.email && (
-                  <p className="text-[11px] text-white/60 truncate">
-                    {attendeeDetails.email}
-                  </p>
-                )}
-                {attendeeDetails.phone && (
-                  <p className="text-[11px] text-white/50 font-mono">
-                    +91 {String(attendeeDetails.phone).replace(/\D/g, '').slice(-10)}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/10 bg-[#111318] p-3.5 text-xs text-white/55 flex items-start gap-2.5">
-              <Lock className="h-4 w-4 text-orange-400 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                Payments are processed securely via Razorpay Standard Checkout and verified on the server using HMAC-SHA256 cryptographic signatures.
+              <p className="text-xs text-white/75 leading-relaxed">
+                {isSessionExpired
+                  ? 'If you completed UPI/card payment right as the 5-minute window ended, click "Verify Previous Payment" below—we also automatically check before starting any new booking so you are never double-charged.'
+                  : 'You already opened a TiQR payment session for this cart. Resume it or verify if your payment already went through before starting a new one.'}
               </p>
-            </div>
-          </div>
-
-          {/* Right Column: Official Razorpay Standard Checkout Trigger */}
-          <div className="lg:col-span-7">
-            <div className="rounded-xl border border-white/10 bg-[#111318] p-6 space-y-6">
-              {/* Header */}
-              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-orange-400">
-                    <ShieldCheck className="h-4 w-4" />
-                    Official Razorpay Standard Checkout
-                  </span>
-                  <h2 className="text-lg font-bold text-white mt-1">
-                    Complete Your Payment
-                  </h2>
-                  <p className="text-xs text-white/55 mt-1">
-                    Click below to launch the official Razorpay Checkout modal supporting UPI, QR, Cards, NetBanking, and Wallets.
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="inline-block rounded-md border border-white/10 bg-[#0B0D11] px-2.5 py-1 font-mono text-[10px] text-white/70">
-                    {sdkReady ? 'SDK Loaded ✓' : 'Loading SDK…'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Error / Failure Alert if any */}
-              {errorBanner && (
-                <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 text-xs text-red-200 flex items-start gap-3">
-                  <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-                  <div className="flex-1 space-y-1">
-                    <p className="font-bold text-red-300">{errorBanner.title}</p>
-                    <p className="text-red-200/85 leading-relaxed">
-                      {errorBanner.message}
-                    </p>
-                    {(errorBanner.orderId || errorBanner.paymentId) && (
-                      <p className="font-mono text-[11px] text-red-300/70 pt-1">
-                        {errorBanner.orderId ? `Order: ${errorBanner.orderId} ` : ''}
-                        {errorBanner.paymentId ? `· Payment: ${errorBanner.paymentId}` : ''}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Supported Payment Methods on Razorpay Desktop */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <p className="text-[11px] font-mono uppercase tracking-wider text-white/50">
-                    Desktop Payment Options on Razorpay
-                  </p>
-                  <span className="text-[10px] font-mono text-orange-400/80 bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20">
-                    3 Channels Available
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Option 1: Cards */}
-                  <div className="rounded-xl border border-white/10 bg-[#0B0D11] p-4 flex flex-col justify-between hover:border-orange-500/30 transition-colors">
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <CreditCard className="h-5 w-5 text-orange-400" />
-                        <span className="text-[9px] font-mono uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                          Instant
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-white mb-1">Cards</p>
-                      <p className="text-[11px] text-white/50 leading-relaxed mb-3">
-                        Credit & Debit cards with RBI-compliant tokenization and 3D Secure OTP.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5">
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Visa</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Mastercard</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">RuPay</span>
-                    </div>
-                  </div>
-
-                  {/* Option 2: Netbanking */}
-                  <div className="rounded-xl border border-white/10 bg-[#0B0D11] p-4 flex flex-col justify-between hover:border-orange-500/30 transition-colors">
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <Building2 className="h-5 w-5 text-orange-400" />
-                        <span className="text-[9px] font-mono uppercase tracking-wider text-orange-400 bg-orange-500/10 px-1.5 py-0.5 rounded">
-                          50+ Banks
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-white mb-1">Netbanking</p>
-                      <p className="text-[11px] text-white/50 leading-relaxed mb-3">
-                        Direct internet banking access across all major Indian retail and corporate banks.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5">
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">SBI</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">HDFC</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">ICICI</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Axis</span>
-                    </div>
-                  </div>
-
-                  {/* Option 3: Wallets */}
-                  <div className="rounded-xl border border-white/10 bg-[#0B0D11] p-4 flex flex-col justify-between hover:border-orange-500/30 transition-colors">
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <Smartphone className="h-5 w-5 text-orange-400" />
-                        <span className="text-[9px] font-mono uppercase tracking-wider text-white/60 bg-white/5 px-1.5 py-0.5 rounded">
-                          Wallets
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-white mb-1">Wallets</p>
-                      <p className="text-[11px] text-white/50 leading-relaxed mb-3">
-                        Quick checkout with your pre-linked digital wallet balances and postpaid credits.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5">
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Mobikwik</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Airtel</span>
-                      <span className="text-[10px] font-mono text-white/70 bg-white/5 px-2 py-0.5 rounded">Ola</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-white/5 bg-[#080A0E] px-3.5 py-2 text-[11px] text-white/45">
-                  <span className="h-1.5 w-1.5 rounded-full bg-orange-400 shrink-0" />
-                  <span>
-                    <strong className="text-white/70">Next:</strong> On Android & iOS mobile devices, direct UPI Intent redirection (Google Pay, PhonePe, Paytm) will be configured in the next phase.
-                  </span>
-                </div>
-              </div>
-
-              {/* Integration Pipeline Steps */}
-              <div className="rounded-xl border border-white/10 bg-[#0B0D11] p-4 space-y-2.5 text-xs">
-                <p className="text-[10px] font-mono uppercase tracking-wider text-white/45">
-                  Verification Pipeline
+              {pendingNotice && (
+                <p className="text-[11px] font-medium text-amber-200 pt-1">
+                  {pendingNotice}
                 </p>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="flex items-center gap-2 text-white/75">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    <span>1. Server Order API</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-white/75">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    <span>2. Standard Checkout</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-white/75">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    <span>3. SHA256 Verification</span>
-                  </div>
-                </div>
-              </div>
+              )}
+            </div>
 
-              {/* Team Formation Section (renders automatically if any group event is in checkout) */}
-              <TeamRosterBuilder
-                items={displayItems}
-                profile={profile}
-                user={user}
-                onChange={setTeamState}
-                className="pt-1"
-              />
-
-              {/* Primary Action Button */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isSessionExpired && pendingBooking.paymentUrl && (
+                <a
+                  href={pendingBooking.paymentUrl}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-black hover:bg-amber-300 transition-colors"
+                >
+                  <span>Resume TiQR</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
               <button
                 type="button"
-                onClick={handleRazorpayCheckout}
-                disabled={processing || !teamState.isAllTeamsValid}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-orange-500 hover:bg-orange-400 px-6 py-4 text-xs sm:text-sm font-bold uppercase tracking-wider text-black transition-colors disabled:opacity-50"
+                onClick={() => verifyPendingBooking(pendingBooking.uid)}
+                disabled={checkingPending}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/40 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-white hover:border-amber-400/60 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {processing ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    <span>
-                      {processStep || 'Processing with Razorpay…'}
-                      {remainingSeconds !== null && remainingSeconds > 0
-                        ? ` (${Math.floor(remainingSeconds / 60)}:${String(
-                            remainingSeconds % 60
-                          ).padStart(2, '0')})`
-                        : ''}
-                    </span>
-                  </>
-                ) : !teamState.isAllTeamsValid ? (
-                  <span>Complete Team Roster to Pay (₹{totalAmount}) ›</span>
-                ) : (
-                  <span>Continue to Payment (₹{totalAmount}) ›</span>
-                )}
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${checkingPending ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {checkingPending ? 'Checking…' : 'Verify Previous Payment'}
+                </span>
               </button>
-
-              {/* Legal & Razorpay Policy Links */}
-              <p className="text-center text-[11px] leading-relaxed text-white/45 pt-1">
-                By proceeding with payment, you agree to our{' '}
-                <Link href="/terms-and-conditions" className="text-orange-400 hover:underline">
-                  Terms &amp; Conditions
-                </Link>
-                ,{' '}
-                <Link href="/privacy-policy" className="text-orange-400 hover:underline">
-                  Privacy Policy
-                </Link>
-                ,{' '}
-                <Link href="/refund-policy" className="text-orange-400 hover:underline">
-                  Refund &amp; Cancellation Policy
-                </Link>
-                , and{' '}
-                <Link href="/shipping-policy" className="text-orange-400 hover:underline">
-                  Shipping &amp; Delivery Policy
-                </Link>
-                .
-              </p>
             </div>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* Processing Modal Overlay (when creating order or verifying signature) */}
-      {processing && processStep && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 px-4 pointer-events-none">
-          <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#111318] p-6 text-center text-white shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">
-              Razorpay Secure Gateway
-            </h3>
-            <p className="text-xs text-orange-400 font-mono mb-2">
-              {processStep}
+        {normalizedDisplayItems.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-[#101319] p-10 text-center space-y-4">
+            <p className="text-white/65 text-sm">
+              No items found in your checkout session.
             </p>
-            {remainingSeconds !== null && remainingSeconds > 0 && (
-              <p className="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-[11px] font-bold text-amber-300 mb-2">
-                5-Min Payment Window: {Math.floor(remainingSeconds / 60)}:
-                {String(remainingSeconds % 60).padStart(2, '0')} remaining
-              </p>
-            )}
-            <p className="text-[11px] text-white/45">
-              Please complete payment within 5 minutes in the Razorpay window and do not close this tab.
-            </p>
+            <div className="flex items-center justify-center gap-4">
+              <Link href="/cart" className="btn-primary">
+                Go to Cart
+              </Link>
+              <Link
+                href="/workshop"
+                className="text-xs font-bold uppercase tracking-widest text-orange-400 hover:underline"
+              >
+                Browse Workshops →
+              </Link>
+            </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left column: Order Summary & Attendee Details */}
+            <div className="lg:col-span-5 space-y-5">
+              <div className="rounded-2xl border border-white/10 bg-[#101319]/95 p-5 sm:p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-widest text-white/45">
+                      Order Summary
+                    </p>
+                    <p className="text-xs text-white/70 mt-0.5">
+                      {normalizedDisplayItems.length} item
+                      {normalizedDisplayItems.length > 1 ? 's' : ''} selected
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-mono uppercase tracking-widest text-white/45">
+                      Total Payable
+                    </p>
+                    <p className="text-2xl font-bold text-amber-400 font-mono">
+                      ₹{totalAmount}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Line Items */}
+                <div className="space-y-2.5">
+                  {normalizedDisplayItems.map((item, idx) => {
+                    const qty = Number(item.qty) || 1;
+                    const unit =
+                      typeof item.unitPrice === 'number' ? item.unitPrice : 0;
+                    const owned = registeredIds?.has(item.id);
+                    return (
+                      <div
+                        key={item.key || item.id || idx}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/35 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {item.title || item.id}
+                          </p>
+                          <p className="text-[11px] text-white/45 font-mono">
+                            Qty: {qty}
+                            {item.kind ? ` · ${item.kind}` : ''}
+                            {owned ? ' · Already Registered' : ''}
+                          </p>
+                        </div>
+                        <span className="text-xs font-bold font-mono text-amber-300 shrink-0">
+                          ₹{unit * qty}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Subtotal & Combos */}
+                <div className="border-t border-white/10 pt-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between text-white/60">
+                    <span>Subtotal</span>
+                    <span className="font-mono">₹{pricing.originalSubtotal}</span>
+                  </div>
+                  {pricing.appliedCombos.map((combo) => (
+                    <div
+                      key={combo.id}
+                      className="flex justify-between gap-2 text-emerald-400"
+                    >
+                      <span className="truncate">✓ {combo.name}</span>
+                      <span className="font-mono shrink-0">
+                        -₹{combo.savings}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between items-baseline pt-2 border-t border-white/10 text-sm font-bold">
+                    <span className="text-white/90">Amount Payable</span>
+                    <span className="text-amber-400 font-mono text-base">
+                      ₹{totalAmount}.00
+                    </span>
+                  </div>
+                </div>
+
+                {/* Attendee summary */}
+                <div className="rounded-xl border border-white/10 bg-black/40 p-3.5 space-y-1 text-xs">
+                  <p className="text-[10px] font-mono uppercase tracking-widest text-white/40 mb-1">
+                    Registrant Details (Prefilled in TiQR)
+                  </p>
+                  <p className="font-semibold text-white">
+                    {attendeeDetails.name || '—'}
+                  </p>
+                  <p className="text-white/70 truncate">
+                    {attendeeDetails.email || '—'}
+                  </p>
+                  <p className="text-white/60 font-mono">
+                    {attendeeDetails.phone || '—'}
+                  </p>
+                  {attendeeDetails.college && (
+                    <p className="text-white/50 truncate">
+                      {attendeeDetails.college}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#101319]/80 p-4 flex items-start gap-2.5 text-[11px] text-white/55">
+                <Lock className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  Payments are processed on TiQR Events&apos; official hosted checkout and verified server-to-server via TiQR booking confirmation and webhook before issuing your Dhanak pass.
+                </p>
+              </div>
+            </div>
+
+            {/* Right column: Team Roster (if group events) + TiQR Launch Card */}
+            <div className="lg:col-span-7 space-y-5">
+              <TeamRosterBuilder
+                items={normalizedDisplayItems}
+                leaderCode={attendeeDetails.unique_code || 'YOU'}
+                leaderName={attendeeDetails.name}
+                onChange={setTeamState}
+              />
+
+              <div className="rounded-2xl border border-orange-500/25 bg-[#101319]/95 p-6 sm:p-7 shadow-2xl space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-orange-400 flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Official TiQR Events Portal
+                    </p>
+                    <h2 className="text-xl sm:text-2xl font-bold mt-1">
+                      Complete Your Payment
+                    </h2>
+                    <p className="text-xs sm:text-sm text-white/55 mt-1">
+                      Complete payment within 5 minutes after opening TiQR. If a UPI/bank debit settles right at the boundary, our webhook and verification checks still issue your pass automatically.
+                    </p>
+                  </div>
+                </div>
+
+                {alreadyOwnedItems.length > 0 && (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 flex items-start gap-3 text-xs text-amber-200">
+                    <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-bold text-amber-300">
+                        Already Registered Item Detected
+                      </p>
+                      <p className="leading-relaxed text-amber-200/85">
+                        Your account is already registered for{' '}
+                        {alreadyOwnedItems.map((i) => i.title || i.id).join(', ')}.
+                        Return to Cart and remove it to avoid paying twice.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {errorBanner && (
+                  <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 flex items-start gap-3 text-xs text-red-200">
+                    <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-bold text-red-300">
+                        Unable to Initiate TiQR Checkout
+                      </p>
+                      <p className="leading-relaxed text-red-200/85">
+                        {errorBanner}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Supported Methods Grid */}
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-widest text-white/45 mb-3">
+                    Payment Options on TiQR Portal
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {[
+                      {
+                        icon: Smartphone,
+                        label: 'UPI Apps',
+                        sub: 'GPay, PhonePe, Paytm',
+                      },
+                      {
+                        icon: QrCode,
+                        label: 'UPI QR',
+                        sub: 'Scan & pay instantly',
+                      },
+                      {
+                        icon: CreditCard,
+                        label: 'Cards',
+                        sub: 'Visa, Mastercard, RuPay',
+                      },
+                      {
+                        icon: Building2,
+                        label: 'NetBanking',
+                        sub: 'Major Indian banks',
+                      },
+                    ].map(({ icon: Icon, label, sub }) => (
+                      <div
+                        key={label}
+                        className="rounded-xl border border-white/10 bg-black/35 p-3 space-y-1.5"
+                      >
+                        <Icon className="h-4 w-4 text-orange-400" />
+                        <p className="text-xs font-bold text-white">{label}</p>
+                        <p className="text-[10px] text-white/45 leading-snug">
+                          {sub}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Verification Pipeline */}
+                <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-3">
+                  <p className="text-[10px] font-mono uppercase tracking-widest text-white/40 mb-2">
+                    Verification Pipeline
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-white/75">
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>1. TiQR Booking API</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>2. 5-Min Double-Pay Guard</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>3. Webhook + Pass Sync</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* CTA Button */}
+                <button
+                  type="button"
+                  onClick={handleProceedToTiqr}
+                  disabled={
+                    processing ||
+                    !teamState.isAllTeamsValid ||
+                    alreadyOwnedItems.length > 0
+                  }
+                  className="w-full flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-4 text-sm font-bold uppercase tracking-wider text-black hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 shadow-lg shadow-orange-500/20"
+                >
+                  {processing ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>{processStep || 'Redirecting to TiQR…'}</span>
+                    </>
+                  ) : alreadyOwnedItems.length > 0 ? (
+                    <span>Remove Already-Registered Items in Cart</span>
+                  ) : !teamState.isAllTeamsValid ? (
+                    <span>Complete Team Roster to Continue</span>
+                  ) : (
+                    <>
+                      <span>
+                        {totalAmount === 0
+                          ? 'Confirm Free Registration via TiQR'
+                          : hasPendingSession && !isSessionExpired
+                            ? `Start New TiQR Payment — ₹${totalAmount}`
+                            : `Continue to Payment — ₹${totalAmount} via TiQR`}
+                      </span>
+                      <ExternalLink className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[11px] text-center text-white/40 leading-relaxed">
+                  By continuing, you agree to Dhanak&apos;s{' '}
+                  <Link
+                    href="/terms-and-conditions"
+                    className="text-orange-400/80 hover:underline"
+                  >
+                    Terms &amp; Conditions
+                  </Link>
+                  ,{' '}
+                  <Link
+                    href="/privacy-policy"
+                    className="text-orange-400/80 hover:underline"
+                  >
+                    Privacy Policy
+                  </Link>
+                  ,{' '}
+                  <Link
+                    href="/refund-policy"
+                    className="text-orange-400/80 hover:underline"
+                  >
+                    Refund Policy
+                  </Link>
+                  , and{' '}
+                  <Link
+                    href="/shipping-policy"
+                    className="text-orange-400/80 hover:underline"
+                  >
+                    Delivery Policy
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

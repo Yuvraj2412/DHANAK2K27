@@ -21,7 +21,7 @@ const sections = [
     number: '01',
     title: 'Digital Passes, Workshop & Competition Registrations (Instant Delivery)',
     bullets: [
-      'Immediate Digital Fulfilment: All workshop registrations, competition tickets, pronite passes, and accommodation confirmations are delivered digitally immediately (0 hours) upon successful payment verification via Razorpay.',
+      'Immediate Digital Fulfilment: All workshop registrations, competition tickets, pronite passes, and accommodation confirmations are delivered digitally immediately (0 hours) upon successful booking confirmation via TiQR Events.',
       'Where to Access Your Passes: Once your payment is verified, your registered items, unique Attendee ID (DHN-ID), and digital QR pass are immediately visible in your Profile Dashboard (/profile) on our website.',
       'Teammate Pass Fulfilment: When a Team Leader adds verified teammates to a group competition roster, the competition pass is automatically synced to each teammate’s Profile Dashboard immediately.',
       'Zero Shipping Cost for Digital Items: No shipping or handling fee applies to digital event passes, online workshops, or campus accommodation bookings.',
@@ -33,7 +33,7 @@ const sections = [
     bullets: [
       'On-Campus Pickup at IIST Valiamala: Attendees visiting the campus can collect their pre-ordered official Dhanak merchandise (hoodies, t-shirts, accessories) directly at the Dhanak Merchandise Desk at IIST Valiamala, Thiruvananthapuram during the festival days by presenting their digital payment receipt and College/Government Photo ID.',
       'Domestic Courier Shipping (Across India): For merchandise orders placed with home delivery selected in the cart, orders are processed and dispatched within 3 to 5 business days of batch completion and delivered within 7 to 14 business days across India via reputed domestic courier partners (India Post / Delhivery / BlueDart).',
-      'Delivery Charges: Any applicable courier shipping charge is transparently added as a line item in your cart prior to initiating Razorpay checkout.',
+      'Delivery Charges: Any applicable courier shipping charge is transparently added as a line item in your cart prior to initiating TiQR checkout.',
     ],
   },
   {
@@ -48,7 +48,7 @@ const sections = [
     number: '04',
     title: 'Delayed Fulfilment & Support Contact',
     body: [
-      'If your payment has been deducted and confirmed by your bank, but your digital pass does not appear on your Profile Dashboard within 15 minutes, simply visit the Payment Success page or contact our technical desk with your Razorpay Payment ID for instant verification.',
+      'If your payment has been deducted and confirmed by your bank, but your digital pass does not appear on your Profile Dashboard within 15 minutes, simply visit the Payment Success page or contact our technical desk with your TiQR Booking UID for instant verification.',
     ],
   },
 ];

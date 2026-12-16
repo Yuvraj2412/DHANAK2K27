@@ -6,7 +6,8 @@ const emptySubscribe = () => () => {};
 const getIsCoarseTouch = () =>
   Boolean(window.matchMedia?.("(hover: none), (pointer: coarse)").matches);
 
-const CONCEPT_ART_BG = "url('/assets/phoenix-concept-art.jpg')";
+const CONCEPT_ART_BG =
+  "url('/_next/image?url=%2Fassets%2Fphoenix-concept-art.jpg&w=1200&q=75')";
 
 // Physically-based cubic/Gaussian falloff curve:
 // Starts at 100% in the core, then softly and continuously dissolves into pure black.

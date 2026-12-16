@@ -132,7 +132,7 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Mandatory Legal, Privacy & Razorpay Verification Policy Bar */}
+          {/* Mandatory Legal, Privacy & Ticketing Policy Bar */}
           <div className="relative z-10 mt-8 pt-6 border-t border-white/10 flex flex-col lg:flex-row items-center justify-between gap-4 text-center lg:text-left">
             <ul className="flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-1 sm:gap-y-2">
               {policyLinks.map((policy) => (
@@ -147,7 +147,7 @@ export default function Footer() {
               ))}
             </ul>
             <p className="text-[10px] font-mono uppercase tracking-widest text-white/40 sm:whitespace-nowrap">
-              Secured by Razorpay · PCI-DSS Compliant
+              Ticketing &amp; Payments by TiQR Events
             </p>
           </div>
         </div>

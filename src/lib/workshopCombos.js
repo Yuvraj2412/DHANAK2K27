@@ -6,7 +6,7 @@ const WORKSHOP_BY_ID = Object.fromEntries(
 );
 
 /**
- * Official Dhanak 2027 Workshop Combos (auto-applied in Cart & Razorpay Checkout).
+ * Official Dhanak 2027 Workshop Combos (auto-applied in Cart & TiQR Checkout).
  * Each named combo pairs two specific workshops for a fixed bundle price.
  * Any remaining pair of 2 workshops qualifies for the Basic Combo (flat ₹50 off).
  */

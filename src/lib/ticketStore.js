@@ -13,8 +13,8 @@ const DEFAULT_TICKETS = {
   delivery: { ticketId: 3179, cost: 50 },
 };
 
-async function loadAll() {
-  if (cache) return cache;
+async function loadAll(forceRefresh = false) {
+  if (cache && !forceRefresh) return cache;
   if (!isSupabaseConfigured()) {
     cache = { ...DEFAULT_TICKETS };
     return cache;
@@ -45,8 +45,10 @@ export async function getTicketId(id) {
 }
 
 /** Every ticket id at once, keyed by id — for pages that need several. */
-export async function getTicketMap() {
-  const all = await loadAll();
+export async function getTicketMap(options = {}) {
+  const forceRefresh =
+    typeof options === 'boolean' ? options : Boolean(options?.forceRefresh);
+  const all = await loadAll(forceRefresh);
   return Object.fromEntries(Object.entries(all).map(([id, row]) => [id, row.ticketId]));
 }
 

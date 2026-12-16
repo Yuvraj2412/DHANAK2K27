@@ -26,19 +26,7 @@ import Navbar from "./components/Navbar";
 
 import Footer from "./components/Footer";
 
-import CursorTrialWrapper from "./components/CursorTrialWrapper";
-import PhoenixPet from "./components/PhoenixPet";
-import LavaEruption from "./components/LavaEruption";
-
-import ProfileCompletionModal from "./components/ProfileCompletionModal";
-
-import GlobalMealDayModal from "./components/GlobalMealDayModal";
-
-import TeamNudgeWidget from "./components/TeamNudgeWidget";
-
-import NetworkStatusToast from "./components/NetworkStatusToast";
-
-import CartToast from "./components/CartToast";
+import DeferredGlobalShell from "./components/DeferredGlobalShell";
 
 import DeferredExternalFonts from "./components/DeferredExternalFonts";
 
@@ -87,75 +75,46 @@ const jetbrainsMono = JetBrains_Mono({
 
 
 // Events pages typography: Noto Sans / Bebas Neue for descriptions and body
-
 // copy, Alfa Slab One / Anton for headings, Rubik Mono One for the event
-
-// name on the detail page.
-
+// name on the detail page. `preload: false` avoids preloading these 5 fonts on
+// the homepage where they aren't rendered, while keeping them ready on /events.
 const notoSans = Noto_Sans({
-
   subsets: ["latin"],
-
   variable: "--font-noto",
-
   display: "swap",
-
+  preload: false,
 });
-
-
 
 const bebasNeue = Bebas_Neue({
-
   weight: "400",
-
   subsets: ["latin"],
-
   variable: "--font-bebas",
-
   display: "swap",
-
+  preload: false,
 });
-
-
 
 const alfaSlabOne = Alfa_Slab_One({
-
   weight: "400",
-
   subsets: ["latin"],
-
   variable: "--font-alfa",
-
   display: "swap",
-
+  preload: false,
 });
-
-
 
 const anton = Anton({
-
   weight: "400",
-
   subsets: ["latin"],
-
   variable: "--font-anton",
-
   display: "swap",
-
+  preload: false,
 });
 
-
-
 const rubikMonoOne = Rubik_Mono_One({
-
   weight: "400",
-
   subsets: ["latin"],
-
   variable: "--font-rubikmono",
-
   display: "swap",
-
+  preload: false,
 });
 
 
@@ -361,20 +320,6 @@ export default function RootLayout({ children }) {
     >
 
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://fonts.cdnfonts.com" crossOrigin="anonymous" />
-
-        <noscript>
-          <link href="https://fonts.cdnfonts.com/css/black-mustang" rel="stylesheet" />
-          <link href="https://fonts.cdnfonts.com/css/bad-coma" rel="stylesheet" />
-          <link href="https://fonts.googleapis.com/css2?family=Rubik+Glitch&display=swap" rel="stylesheet" />
-          <link
-            href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;800&family=Google+Sans:wght@400;500;700&display=swap"
-            rel="stylesheet"
-          />
-        </noscript>
-
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
@@ -391,19 +336,7 @@ export default function RootLayout({ children }) {
 
               <MusicProvider>
 
-                <CursorTrialWrapper />
-                <PhoenixPet />
-                <LavaEruption />
-
-                <ProfileCompletionModal />
-
-                <GlobalMealDayModal />
-
-                <TeamNudgeWidget />
-
-                <NetworkStatusToast />
-
-                <CartToast />
+                <DeferredGlobalShell />
 
                 <DeferredExternalFonts />
 

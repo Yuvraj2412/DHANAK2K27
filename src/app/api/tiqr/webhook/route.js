@@ -1,22 +1,42 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../../_supabase-server';
-import { getTiqrBookingByUid } from '@/lib/tiqr';
+import {
+  getTiqrBookingByUid,
+  extractTiqrBookingLines,
+} from '@/lib/tiqr';
 import { getRegistrationCnsId } from '@/lib/guestCns';
 import { findAuthUserIdByEmail } from '@/lib/registrationLookup';
+import { persistCheckoutTeams } from '@/lib/eventTeams';
 
 /**
- * TiQR webhook: only upsert when booking_status is confirmed.
- * Registration fields are read from booking meta_data + email on the booking.
- *
- * A bulk checkout (multiple cart items booked together, e.g. a workshop plus
- * accommodation/food) can notify us with several bookings in one call. Accept
- * every shape we've seen or might see: a single top-level booking, a
- * `bookings` array, or the whole payload being an array.
+ * TiQR webhook: only upsert when booking status is confirmed on TiQR's API.
+ * Handles single bookings, bulk bookings (`child_bookings`), and array payloads,
+ * converts TiQR paise amounts into INR rupees, deduplicates against client-side
+ * `/api/save-registration` writes, and persists `event_teams` rosters.
  */
 function extractBookingNotifications(body) {
   if (Array.isArray(body)) return body;
   if (Array.isArray(body?.bookings)) return body.bookings;
   return [body];
+}
+
+function isLineAlreadyRecorded(existingItemsPaid, uidsToCheck, internalId) {
+  const uidSet = new Set(uidsToCheck.filter(Boolean));
+  if (uidSet.size === 0) return false;
+  return existingItemsPaid.some((entry) => {
+    if (!entry) return false;
+    const bUid = String(entry.booking_uid || '');
+    const tUid = String(entry.tiqr_booking_uid || '');
+    for (const uid of uidSet) {
+      if (tUid === uid || bUid === uid) {
+        if (!internalId || !entry.internal_id || entry.internal_id === internalId) {
+          return true;
+        }
+      }
+      if (internalId && bUid === `${uid}:${internalId}`) return true;
+    }
+    return false;
+  });
 }
 
 async function processBookingNotification(supabase, notification) {
@@ -52,101 +72,111 @@ async function processBookingNotification(supabase, notification) {
     return { saved: false, reason: `tiqr_status_${tiqrStatus}`, bookingUid };
   }
 
-  const email = (booking.email || '').trim().toLowerCase();
+  const email = String(booking.email || '').trim().toLowerCase();
   if (!email) {
     return { saved: false, reason: 'no_email', bookingUid };
   }
 
-  const bookingMeta = booking.meta_data || {};
-  const workshopRaw = bookingMeta.workshop_ids || bookingMeta.internal_id || '';
-
-  const workshopIds = Array.isArray(workshopRaw)
-    ? workshopRaw
-    : String(workshopRaw)
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean);
+  // Flatten parent booking + all bulk `child_bookings` so multi-item carts never lose items
+  const parentUid = String(booking.uid || bookingUid);
+  const lines = extractTiqrBookingLines(booking);
+  const allWorkshopIds = [...new Set(lines.flatMap((l) => l.workshopIds))];
 
   const { data: existing } = await supabase
     .from('registrations')
-    .select('workshop_ids, details, user_id, amount')
+    .select('workshop_ids, details, user_id, amount, payment_id')
     .eq('email', email)
     .maybeSingle();
 
-  let existingIds = [];
-  if (existing?.workshop_ids) {
-    existingIds = Array.isArray(existing.workshop_ids) ? existing.workshop_ids : [];
-  }
-
-  const finalWorkshopIds = [...new Set([...existingIds, ...workshopIds])];
+  const existingIds = Array.isArray(existing?.workshop_ids)
+    ? existing.workshop_ids
+    : [];
+  const finalWorkshopIds = [...new Set([...existingIds, ...allWorkshopIds])];
 
   const existingDetails =
-    existing?.details && typeof existing.details === 'object' ? existing.details : {};
+    existing?.details && typeof existing.details === 'object'
+      ? existing.details
+      : {};
   const existingItemsPaid = Array.isArray(existingDetails.items_paid)
     ? existingDetails.items_paid
     : [];
 
-  // Every paid item — including a genuinely ₹0 (free/comped) one — is
-  // recorded as its own line so nothing is lost and amounts never get
-  // clobbered on a bulk multi-item checkout (each notification here is one
-  // cart line; the webhook can fire once per line for the same email).
-  const itemAmount = Number(booking.ticket?.amount ?? 0) || 0;
-  let itemDates = [];
-  if (bookingMeta.item_dates) {
-    try {
-      const parsed = JSON.parse(bookingMeta.item_dates);
-      if (Array.isArray(parsed)) itemDates = parsed;
-    } catch {
-      // ignore malformed payload, leave dates empty for later resolution
+  const DAY_TRACKED_IDS = new Set([
+    'breakfast',
+    'lunch',
+    'dinner',
+    'accommodation',
+  ]);
+  const addedEntries = [];
+
+  for (const line of lines) {
+    const lineIds = line.workshopIds;
+    if (lineIds.length === 0) continue;
+
+    const perIdAmount =
+      lineIds.length > 0
+        ? Math.round((line.amountRupees / lineIds.length) * 100) / 100
+        : line.amountRupees;
+
+    for (const id of lineIds) {
+      if (isLineAlreadyRecorded(existingItemsPaid, [line.uid, parentUid], id)) {
+        continue;
+      }
+      addedEntries.push({
+        internal_id: id,
+        title: line.title || id,
+        booking_uid: `${line.uid}:${id}`,
+        tiqr_booking_uid: line.uid,
+        booking_id: line.bookingId,
+        qty: line.qty || 1,
+        amount: perIdAmount,
+        dates: line.itemDates,
+        needs_day_selection:
+          DAY_TRACKED_IDS.has(id) &&
+          line.itemDates.length === 0 &&
+          (line.qty || 1) > 0,
+        recorded_at: new Date().toISOString(),
+      });
     }
   }
-  const thisBookingUid = booking.uid || bookingUid;
-  const alreadyRecorded = existingItemsPaid.some((i) => i.booking_uid === thisBookingUid);
 
-  const newItemsPaid = alreadyRecorded
-    ? existingItemsPaid
-    : [
-        ...existingItemsPaid,
-        ...workshopIds.map((id) => ({
-          internal_id: id,
-          booking_uid: thisBookingUid,
-          booking_id: booking.booking_id || '',
-          qty: Number(bookingMeta.qty) || 1,
-          amount: itemAmount,
-          dates: itemDates,
-          needs_day_selection:
-            ['breakfast', 'lunch', 'dinner', 'accommodation'].includes(id) &&
-            itemDates.length === 0 &&
-            (Number(bookingMeta.qty) || 1) > 0,
-          recorded_at: new Date().toISOString(),
-        })),
-      ];
+  const addedAmount = addedEntries.reduce(
+    (sum, item) => sum + (Number(item.amount) || 0),
+    0
+  );
+  const finalAmount =
+    Math.round(((Number(existing?.amount) || 0) + addedAmount) * 100) / 100;
+  const newItemsPaid = [...existingItemsPaid, ...addedEntries];
 
-  const finalAmount = alreadyRecorded
-    ? existing?.amount ?? 0
-    : (existing?.amount || 0) + itemAmount;
+  const parentMeta =
+    booking.meta_data && typeof booking.meta_data === 'object'
+      ? booking.meta_data
+      : {};
 
   const details = {
     ...existingDetails,
-    ...bookingMeta,
+    ...parentMeta,
+    payment_method: existingDetails.payment_method || 'TiQR',
     items_paid: newItemsPaid,
-    tiqr_booking_uid: thisBookingUid,
+    tiqr_booking_uid: parentUid,
     tiqr_booking_id: String(booking.id || ''),
     tiqr_participant_identification_id:
       booking.participant_identification_id || booking.booking_id || '',
     name:
-      bookingMeta.name ||
+      parentMeta.name ||
+      existingDetails.name ||
       [booking.first_name, booking.last_name].filter(Boolean).join(' ').trim(),
-    phone: bookingMeta.phone || booking.phone_number || '',
+    phone: parentMeta.phone || existingDetails.phone || booking.phone_number || '',
   };
 
   const finalUserId =
-    bookingMeta.user_id ||
+    parentMeta.user_id ||
     existing?.user_id ||
     (await findAuthUserIdByEmail(supabase, email));
+
   details.unique_code = await getRegistrationCnsId(supabase, {
     userId: finalUserId,
-    existingCode: existingDetails.unique_code || bookingMeta.unique_code,
+    existingCode: existingDetails.unique_code || parentMeta.unique_code,
   });
 
   const { error } = await supabase.from('registrations').upsert(
@@ -156,7 +186,7 @@ async function processBookingNotification(supabase, notification) {
         user_id: finalUserId,
         workshop_ids: finalWorkshopIds,
         details,
-        payment_id: thisBookingUid,
+        payment_id: parentUid,
         order_id: booking.booking_id || '',
         amount: finalAmount,
         status: 'confirmed',
@@ -169,10 +199,41 @@ async function processBookingNotification(supabase, notification) {
 
   if (error) {
     console.error('[tiqr/webhook] supabase', error);
-    return { saved: false, reason: 'supabase_error', bookingUid, error: error.message };
+    return {
+      saved: false,
+      reason: 'supabase_error',
+      bookingUid,
+      error: error.message,
+    };
   }
 
-  return { saved: true, bookingUid, email, workshopIds };
+  // Persist pre-payment team rosters carried in parent or child `meta_data`
+  if (finalUserId) {
+    const teamMap = {};
+    for (const line of lines) {
+      if (line.teamMemberCodes.length > 0 && line.workshopIds.length > 0) {
+        for (const evId of line.workshopIds) {
+          teamMap[evId] = {
+            leaderCode: details.unique_code || '',
+            memberCodes: line.teamMemberCodes,
+          };
+        }
+      }
+    }
+    if (Object.keys(teamMap).length > 0) {
+      try {
+        await persistCheckoutTeams(supabase, {
+          teams: teamMap,
+          leaderUserId: finalUserId,
+          fallbackLeaderCode: details.unique_code || '',
+        });
+      } catch (teamErr) {
+        console.warn('[tiqr/webhook] event_teams sync warning:', teamErr.message);
+      }
+    }
+  }
+
+  return { saved: true, bookingUid: parentUid, email, workshopIds: allWorkshopIds };
 }
 
 export async function POST(req) {

@@ -1,4 +1,6 @@
-// Shared by /api/team (user-facing) and /api/admin/team (admin edits).
+// Shared by /api/team (user-facing), /api/admin/team (admin edits),
+// /api/save-registration, and /api/tiqr/webhook.
+import { resolveEventGroupSize } from '@/lib/groupSize';
 
 /** Merges eventId into a teammate's own registrations row, same union
  * semantics as /api/save-registration, without touching payment fields
@@ -77,4 +79,96 @@ export async function resolveMemberProfiles(supabase, codes) {
   const { data } = await supabase.from('profiles').select('user_id, unique_code, name').in('unique_code', codes);
   const found = new Set((data || []).map((p) => p.unique_code));
   return { profiles: data || [], missing: codes.filter((c) => !found.has(c)) };
+}
+
+/**
+ * Persists pre-payment team rosters into `event_teams` and mirrors each group
+ * event into every confirmed teammate's `registrations` row.
+ * Used by both /api/save-registration (redirect flow) and /api/tiqr/webhook.
+ */
+export async function persistCheckoutTeams(
+  supabase,
+  { teams, leaderUserId, fallbackLeaderCode = '' }
+) {
+  if (!teams || typeof teams !== 'object') return;
+
+  const teamEntries = Array.isArray(teams)
+    ? teams
+    : Object.entries(teams).map(([eventId, val]) => ({ eventId, ...(val || {}) }));
+
+  for (const t of teamEntries) {
+    const eventId = String(t.eventId || '').trim();
+    if (!eventId) continue;
+
+    let leaderCode = String(t.leaderCode || '').trim().toUpperCase();
+    if (!leaderCode || leaderCode === 'YOU' || leaderCode === 'DHN-LEADER') {
+      const { data: prof } = leaderUserId
+        ? await supabase
+            .from('profiles')
+            .select('unique_code')
+            .eq('user_id', leaderUserId)
+            .maybeSingle()
+        : { data: null };
+      leaderCode = String(prof?.unique_code || fallbackLeaderCode || '')
+        .trim()
+        .toUpperCase();
+    }
+
+    if (!leaderUserId || !leaderCode) {
+      console.warn(
+        '[eventTeams] Skipping event_teams upsert (missing leader user_id or unique_code):',
+        { eventId, hasUserId: Boolean(leaderUserId), leaderCode }
+      );
+      continue;
+    }
+
+    const rawCodes = Array.isArray(t.memberCodes)
+      ? t.memberCodes
+      : Array.isArray(t.members)
+        ? t.members.map((m) => (typeof m === 'string' ? m : m?.code))
+        : [];
+
+    const allMemberCodes = [
+      ...new Set([
+        leaderCode,
+        ...rawCodes.map((c) => String(c || '').trim().toUpperCase()),
+      ]),
+    ].filter(Boolean);
+
+    const { groupSize: requiredGroupSize } = await resolveEventGroupSize(
+      supabase,
+      eventId
+    );
+    const isTeamFull =
+      allMemberCodes.length >= (Number(t.groupSize) || requiredGroupSize);
+
+    const { error: teamUpsertError } = await supabase.from('event_teams').upsert(
+      {
+        event_id: eventId,
+        leader_user_id: leaderUserId,
+        leader_unique_code: leaderCode,
+        member_codes: allMemberCodes,
+        confirmed: isTeamFull,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'event_id,leader_user_id' }
+    );
+
+    if (teamUpsertError) {
+      console.warn('[eventTeams] event_teams upsert warning:', teamUpsertError.message);
+    }
+
+    const nonLeaderCodes = allMemberCodes.filter((c) => c !== leaderCode);
+    if (nonLeaderCodes.length > 0) {
+      const { profiles: teammateProfiles } = await resolveMemberProfiles(
+        supabase,
+        nonLeaderCodes
+      );
+      for (const tp of teammateProfiles) {
+        if (tp.user_id) {
+          await addEventToUserRegistration(supabase, tp.user_id, eventId);
+        }
+      }
+    }
+  }
 }

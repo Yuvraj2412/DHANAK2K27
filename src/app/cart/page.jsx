@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import ChunkyImage from '../components/ChunkyImage';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
@@ -10,13 +11,14 @@ import useProfile from '../hooks/useProfile';
 import usePaymentReminder from '../hooks/usePaymentReminder';
 import PrePaymentReminderModal from '../components/PrePaymentReminderModal';
 import TeamRosterBuilder from '../components/TeamRosterBuilder';
-import { startRazorpayCheckout } from '@/lib/checkout';
+import { openPaymentReview } from '@/lib/checkout';
 import { isProfileComplete as checkProfileComplete, promptProfileCompletion } from '@/lib/profileCompletion';
 import { calculateCartPricing } from '@/lib/workshopCombos';
 
 export default function CartPage() {
+  const router = useRouter();
   const { user, loading } = useAuth();
-  const { items, addItem, removeItem, clear } = useCart();
+  const { items, removeItem, clear } = useCart();
   const { profile, save } = useProfile();
   const { guard, modalProps } = usePaymentReminder();
   const [form, setForm] = useState({ name: '', phone: '', college: '', collegeId: '', aadhaarNumber: '', city: '', gender: '' });
@@ -37,31 +39,6 @@ export default function CartPage() {
       gender: profile.gender || '',
     });
   }, [profile]);
-
-  const handleAddSampleItems = () => {
-    addItem({
-      id: 'dhanak-all-access-pass',
-      key: 'dhanak-all-access-pass',
-      kind: 'day-pass',
-      title: 'Dhanak 2027 · All-Access Cultural Fest Pass',
-      subtitle: '3-Day Entry to Pronites, Band Battles, Dance, & Stalls',
-      priceLabel: '₹499',
-      unitPrice: 499,
-      qty: 1,
-      accentColor: '#FF6B00',
-    });
-    addItem({
-      id: 'dhanak-phoenix-hoodie',
-      key: 'dhanak-phoenix-hoodie',
-      kind: 'merch',
-      title: 'Official Dhanak Phoenix Ember Hoodie (L)',
-      subtitle: 'Limited Edition 2027 IIST Fest Merch',
-      priceLabel: '₹799',
-      unitPrice: 799,
-      qty: 1,
-      accentColor: '#FFA500',
-    });
-  };
 
   const isProfileComplete = checkProfileComplete(profile);
   const pricing = useMemo(() => calculateCartPricing(items), [items]);
@@ -126,7 +103,7 @@ export default function CartPage() {
         await save(attendee);
       }
 
-      await startRazorpayCheckout(
+      await openPaymentReview(
         pricing.normalizedItems,
         {
           ...attendee,
@@ -134,7 +111,8 @@ export default function CartPage() {
           userId: user.id,
           unique_code: profile?.unique_code || '',
         },
-        teamState.teams
+        teamState.teams,
+        router
       );
     } catch (err) {
       setError(err.message || 'Error initiating payment');
@@ -180,17 +158,12 @@ export default function CartPage() {
           <div className="rounded-2xl border border-dashed border-orange-500/20 bg-white/[0.02] p-8 text-center">
             <p className="text-white/50 mb-3 text-sm">Your cart is currently empty.</p>
             <p className="text-white/30 mb-6 text-xs">
-              Add tickets or click below to populate sample fest passes to preview the checkout and payment gateway.
+              Explore our workshops, competitions, and fest passes to add tickets to your cart.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={handleAddSampleItems}
-                className="btn-primary flex items-center gap-2"
-              >
-                <span>🔥</span>
-                <span>Add Sample Fest Passes to Cart</span>
-              </button>
+              <Link href="/workshop" className="btn-primary flex items-center gap-2">
+                <span>Browse Workshops</span>
+              </Link>
               <Link href="/events" className="text-orange-400 text-xs font-bold uppercase tracking-[0.2em] hover:underline">
                 Browse Events →
               </Link>
@@ -288,8 +261,8 @@ export default function CartPage() {
                   </div>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-white/35">
                     {totalDiscount > 0
-                      ? 'Workshop combo discounts are automatically deducted above and will apply at Razorpay checkout.'
-                      : `Informational only${unpriced ? ' — some items have no listed price and are excluded from this sum' : ''}. Add any 2 workshops to automatically unlock a combo discount.`}
+                      ? 'Workshop combo discounts are shown above and bundled automatically when mapped to a TiQR combo ticket.'
+                      : `Informational only${unpriced ? ' — some items have no listed price and are excluded from this sum' : ''}. Add any 2 workshops to unlock a combo offer.`}
                   </p>
                 </div>
               ) : (
@@ -309,7 +282,7 @@ export default function CartPage() {
                         ✓ Verified Attendee Profile
                       </p>
                       <p className="text-xs text-white/50">
-                        Profile details taken upon login are ready for Razorpay checkout.
+                        Profile details taken upon login are ready for TiQR checkout.
                       </p>
                     </div>
                     <Link
@@ -458,10 +431,10 @@ export default function CartPage() {
                 className="btn-primary w-full disabled:opacity-50 cursor-pointer"
               >
                 {busy
-                  ? 'Initiating Razorpay…'
+                  ? 'Opening Payment Review…'
                   : !teamState.isAllTeamsValid
                     ? 'Complete Team Roster to Proceed ›'
-                    : `Pay ₹${pricing.finalTotal} with Razorpay (${items.length} item${items.length > 1 ? 's' : ''}) ›`}
+                    : `Continue to Payment — ₹${pricing.finalTotal} (${items.length} item${items.length > 1 ? 's' : ''}) ›`}
               </button>
             </form>
           </>

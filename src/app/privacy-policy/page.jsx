@@ -36,7 +36,7 @@ const sections = [
       'Contact Information: Email address (verified via Google OAuth or One-Time Password) and 10-digit mobile phone number for communication, ticket delivery, and emergency coordination.',
       'Academic & Campus Security Verification Details: College/Institution name, College Roll/ID Number, and 12-digit Government Identity / Aadhaar number. Because IIST functions under the Department of Space, Government of India, valid government and institutional identification is mandatory for security clearance and physical entry onto the IIST Valiamala campus.',
       'Event & Team Registration Records: Selected workshops, cultural events, team rosters (leader and teammate DHN-IDs), accommodation dates, meal preferences, and merchandise sizes.',
-      'Payment & Transaction Identifiers: Razorpay Order ID (order_...), Razorpay Payment ID (pay_...), cryptographic verification signature, payment method category (UPI, Card, NetBanking, Wallet), transaction amount in INR, and payment status.',
+      'Payment & Transaction Identifiers: TiQR Booking UID, TiQR Booking / Participant Identification ID, payment confirmation status, and transaction amount in INR.',
     ],
   },
   {
@@ -54,11 +54,11 @@ const sections = [
   },
   {
     number: '04',
-    title: 'Payment Processing & Financial Data Security (Razorpay)',
+    title: 'Payment Processing & Financial Data Security (TiQR Events)',
     body: [
-      'All online payments on this website are processed securely through Razorpay Software Private Limited ("Razorpay"), an RBI-authorized Payment Aggregator compliant with the Payment Card Industry Data Security Standard (PCI-DSS Level 1).',
-      'We do NOT collect, process, or store your sensitive payment instrument details—such as credit/debit card numbers, CVV/CVC security codes, net-banking login passwords, or UPI PINs—on our servers or database. When you initiate checkout, your payment credentials are transmitted directly to Razorpay’s encrypted gateway over 256-bit SSL/TLS.',
-      'Our backend servers only receive a cryptographic HMAC-SHA256 signature, Order ID, and Payment ID from Razorpay to verify payment authenticity before issuing your festival passes. For more details on how Razorpay handles financial data, please refer to Razorpay’s official Privacy Policy at https://razorpay.com/privacy/.',
+      'All online ticket bookings and payments on this website are processed securely through TiQR Events ("TiQR", https://tiqr.events) and its authorized RBI-compliant payment gateway partners.',
+      'We do NOT collect, process, or store your sensitive payment instrument details—such as credit/debit card numbers, CVV/CVC security codes, net-banking login passwords, or UPI PINs—on our servers or database. When you initiate checkout, you are redirected directly to TiQR’s encrypted hosted checkout portal over HTTPS/TLS.',
+      'Our backend servers verify every booking status directly with TiQR’s server API (`https://api.tiqr.events`) and process confirmed TiQR booking webhooks before issuing your festival passes.',
     ],
   },
   {
@@ -82,7 +82,7 @@ const sections = [
     bullets: [
       'All client-server and payment gateway communications are encrypted in transit using HTTPS / TLS 1.2+.',
       'Database records are hosted on enterprise cloud infrastructure (Supabase PostgreSQL) protected by Row-Level Security (RLS) policies ensuring users can only read their own profile and registration records.',
-      'All registration writes and team modifications are executed exclusively through authenticated server-side API routes after verifying Supabase JWT tokens and Razorpay HMAC-SHA256 signatures.',
+      'All registration writes and team modifications are executed exclusively through authenticated server-side API routes after verifying Supabase session tokens and server-to-server TiQR booking confirmation.',
     ],
   },
   {
@@ -100,7 +100,7 @@ const sections = [
     ],
     bullets: [
       'IIST Administration & Campus Security: For mandatory identity verification, gate clearance, and hostel/accommodation allotment at IIST Valiamala.',
-      'Payment Gateway Partner (Razorpay) & Issuing Banks: For transaction authorization, webhook reconciliation, refund processing, and statutory financial compliance.',
+      'Ticketing & Payment Gateway Partner (TiQR Events) & Issuing Banks: For transaction authorization, webhook reconciliation, refund processing, and statutory financial compliance.',
       'Legal & Regulatory Authorities: When required by applicable Indian law, court order, or governmental agency.',
     ],
   },
@@ -126,7 +126,7 @@ export default function PrivacyPolicyPage() {
     <SimplePageShell
       eyebrow={`${FEST_NAME} ${FEST_YEAR} · Legal & Compliance`}
       title="Privacy Policy"
-      subtitle="How we collect, safeguard, and process attendee data and Razorpay payment transactions for Dhanak at IIST Thiruvananthapuram."
+      subtitle="How we collect, safeguard, and process attendee data and TiQR payment transactions for Dhanak at IIST Thiruvananthapuram."
       maxWidth="max-w-4xl"
     >
       <div className="space-y-6">

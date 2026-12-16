@@ -12,10 +12,8 @@ import {
   ShieldAlert,
   CheckCircle2,
   RefreshCw,
-  Clock,
 } from 'lucide-react';
 import { FEST_FULL_NAME, CONTACT_EMAIL } from '@/lib/festConfig';
-import { useCart } from '../context/CartContext';
 
 export default function PaymentFailurePage() {
   return (
@@ -38,93 +36,70 @@ function FailureSkeleton() {
 function FailureContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { clear } = useCart();
 
   const reasonParam = searchParams.get('reason') || searchParams.get('desc') || '';
-  const codeParam = searchParams.get('code') || '';
-  const orderId = searchParams.get('order_id') || searchParams.get('orderId') || '';
-  const paymentId = searchParams.get('payment_id') || searchParams.get('paymentId') || '';
+  const queryUid =
+    searchParams.get('uid') ||
+    searchParams.get('booking_uid') ||
+    searchParams.get('payment_id') ||
+    searchParams.get('order_id') ||
+    '';
 
-  const isTimeout = codeParam === 'PAYMENT_TIMEOUT';
+  const [storedUid, setStoredUid] = useState('');
+  const bookingUid = queryUid || storedUid;
   const [reconciling, setReconciling] = useState(false);
   const [reconcileNotice, setReconcileNotice] = useState('');
   const [lateVerified, setLateVerified] = useState(false);
 
-  // Reconciles with Razorpay servers in case the user paid right at/after the 5-minute mark
-  const checkLateBoundaryPayment = useCallback(
+  useEffect(() => {
+    if (queryUid || typeof window === 'undefined') return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const stored = window.localStorage.getItem('tiqr_booking_uid') || '';
+      if (stored) setStoredUid(stored);
+    });
+    return () => {
+      active = false;
+    };
+  }, [queryUid]);
+
+  const checkTiqrBookingStatus = useCallback(
     async (silent = false) => {
-      if (!orderId || lateVerified) return false;
+      if (!bookingUid || lateVerified) return false;
       if (!silent) {
         setReconciling(true);
-        setReconcileNotice('Checking with Razorpay if a late boundary payment was captured…');
+        setReconcileNotice('Checking booking status directly with TiQR Events…');
       }
 
       try {
-        let storedDetails = {};
-        let storedItems = [];
-        let storedTeams = null;
-        let storedEmail = '';
-        if (typeof window !== 'undefined') {
-          try {
-            storedDetails = JSON.parse(
-              window.localStorage.getItem('registration_details') || '{}'
-            );
-            storedItems = JSON.parse(
-              window.localStorage.getItem('selected_workshops_meta') || '[]'
-            );
-            storedTeams = JSON.parse(
-              window.localStorage.getItem('dhanak_draft_teams') || 'null'
-            );
-            storedEmail = window.localStorage.getItem('registration_email') || '';
-          } catch {
-            // ignore
-          }
-        }
-
-        const res = await fetch('/api/razorpay/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            reconcile: true,
-            order_id: orderId,
-            email: storedDetails.email || storedEmail,
-            user_id: storedDetails.userId || '',
-            workshop_ids: Array.isArray(storedItems)
-              ? storedItems.map((i) => i.id)
-              : [],
-            items: Array.isArray(storedItems) ? storedItems : [],
-            details: storedDetails,
-            teams: storedTeams,
-          }),
-        });
-
+        const res = await fetch(
+          `/api/tiqr/verify-booking?uid=${encodeURIComponent(bookingUid)}`
+        );
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data.verified && data.paymentId) {
+
+        if (res.ok && data.success && data.confirmed) {
           setLateVerified(true);
           setReconcileNotice(
-            'Late payment detected & verified! Redirecting to your confirmed pass…'
+            'Payment confirmed by TiQR! Redirecting to issue your pass…'
           );
           if (typeof window !== 'undefined') {
-            window.localStorage.setItem('razorpay_payment_id', data.paymentId);
-            window.localStorage.setItem('razorpay_order_id', orderId);
-            window.localStorage.setItem('tiqr_booking_uid', data.paymentId);
+            window.localStorage.setItem('tiqr_booking_uid', bookingUid);
           }
-          await clear();
-          const successQuery = new URLSearchParams({
-            uid: data.paymentId,
-            order_id: orderId,
-            reconciled: '1',
-          });
-          router.push(`/payment-success?${successQuery.toString()}`);
+          router.push(
+            `/payment-success?uid=${encodeURIComponent(bookingUid)}`
+          );
           return true;
         } else if (!silent) {
           setReconcileNotice(
-            'No completed payment was found for this order. The expired order remains cancelled.'
+            `TiQR currently reports status: "${data.status || 'unconfirmed'}". If money was debited, wait 1–2 minutes and check again, or contact support with your Booking UID.`
           );
         }
       } catch {
         if (!silent) {
-          setReconcileNotice('Could not reach payment server. Please try again.');
+          setReconcileNotice(
+            'Could not reach TiQR verification server right now. Please try again shortly.'
+          );
         }
       } finally {
         if (!silent) {
@@ -133,19 +108,19 @@ function FailureContent() {
       }
       return false;
     },
-    [clear, lateVerified, orderId, router]
+    [bookingUid, lateVerified, router]
   );
 
-  // Automatic post-timeout grace polling (2s, 6s, 14s) in case a UPI/Bank callback settled
-  // a few seconds after the 5-minute window expired.
+  // 3-step automatic post-failure/timeout grace polling (3s, 10s, 25s) in case
+  // a UPI/bank debit settled just after the 5-minute window or redirect.
   useEffect(() => {
-    if (!orderId) return;
+    if (!bookingUid || lateVerified) return;
     let cancelled = false;
-    const delays = isTimeout ? [2000, 6000, 14000] : [3000];
+    const delays = [3000, 10000, 25000];
     const timers = delays.map((ms) =>
       setTimeout(() => {
         if (!cancelled) {
-          checkLateBoundaryPayment(true);
+          checkTiqrBookingStatus(true);
         }
       }, ms)
     );
@@ -153,55 +128,46 @@ function FailureContent() {
       cancelled = true;
       timers.forEach(clearTimeout);
     };
-  }, [checkLateBoundaryPayment, isTimeout, orderId]);
+  }, [bookingUid, lateVerified, checkTiqrBookingStatus]);
 
   const friendlyReason = useMemo(() => {
-    if (reasonParam) return reasonParam;
-    if (codeParam === 'PAYMENT_TIMEOUT') {
-      return 'The 5-minute payment window expired and your order was automatically cancelled.';
+    const r = reasonParam.toLowerCase();
+    if (r.includes('cancel')) {
+      return 'The payment was cancelled before completion on the TiQR portal.';
     }
-    if (codeParam === 'PAYMENT_CANCELLED' || codeParam === 'CANCELLED') {
-      return 'The payment window was closed before completing authorization.';
+    if (r.includes('expire') || r.includes('timeout')) {
+      return 'The TiQR payment session expired before confirmation. You can start a fresh payment anytime.';
     }
-    if (codeParam === 'BAD_REQUEST_ERROR') {
-      return 'The transaction request could not be completed by the bank or gateway.';
+    if (reasonParam) {
+      return reasonParam;
     }
-    return 'Your payment was not completed or authorization was interrupted.';
-  }, [reasonParam, codeParam]);
+    return 'Your transaction could not be completed on TiQR Events. No registration has been finalised yet.';
+  }, [reasonParam]);
 
   return (
-    <div className="relative min-h-[calc(100dvh-5rem)] bg-[#090B0E] text-white pt-24 pb-20 px-4 sm:px-6 flex items-center justify-center overflow-hidden">
-      {/* Subtle crimson radial backdrop */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_25%,rgba(220,38,38,0.12),transparent_65%)]" />
+    <div className="min-h-screen bg-[#07080B] text-white flex items-center justify-center px-4 py-24 relative overflow-hidden">
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_75%_45%_at_50%_0%,rgba(239,68,68,0.12),transparent_60%)]" />
 
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
-        className="relative z-10 w-full max-w-lg rounded-2xl border border-red-500/25 bg-[#101217] p-6 sm:p-8 shadow-[0_20px_60px_rgba(0,0,0,0.8)] text-center"
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative z-10 w-full max-w-lg rounded-3xl border border-red-500/25 bg-[#101319]/95 p-6 sm:p-8 text-center shadow-2xl"
       >
-        {/* Glowing Warning Icon */}
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 shadow-[0_0_30px_rgba(239,68,68,0.25)]">
+        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10">
           {lateVerified ? (
             <CheckCircle2 className="h-8 w-8 text-emerald-400" />
-          ) : isTimeout ? (
-            <Clock className="h-8 w-8 text-amber-400" />
           ) : (
-            <AlertTriangle className="h-8 w-8" />
+            <AlertTriangle className="h-8 w-8 text-red-400" />
           )}
         </div>
 
-        <p className="font-mono text-[10px] uppercase tracking-[0.35em] text-red-400 font-bold mb-1.5">
-          {FEST_FULL_NAME} · Payment Status
+        <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-red-400 mb-2">
+          {FEST_FULL_NAME} · TiQR Payment
         </p>
-        <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white mb-3">
-          {lateVerified
-            ? 'Late Payment Verified!'
-            : isTimeout
-              ? 'Order Cancelled (5-Min Timeout)'
-              : 'Payment Not Completed'}
+        <h1 className="text-2xl sm:text-3xl font-bold mb-2">
+          {lateVerified ? 'Payment Confirmed!' : 'Payment Not Completed'}
         </h1>
-        <p className="text-sm text-white/70 leading-relaxed max-w-md mx-auto mb-6">
+        <p className="text-sm text-white/65 leading-relaxed mb-6">
           {friendlyReason}
         </p>
 
@@ -210,52 +176,50 @@ function FailureContent() {
           <div className="flex items-start gap-2.5 text-white/80">
             <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <span className="font-bold text-white">No money was lost.</span> If you completed payment right as the 5-minute window ended, our server automatically reconciles and issues your pass—or your bank will automatically refund any uncaptured debit within 3 to 5 business days.
+              <span className="font-bold text-white">No money is lost.</span> If
+              your bank or UPI app debited the amount, TiQR automatically
+              confirms late settlements via webhook—or your bank auto-refunds
+              any failed debit within 3 to 5 business days.
             </p>
           </div>
 
           {reconcileNotice && (
             <div
-              className={`mt-2 rounded-lg border px-3 py-2 text-[11px] font-medium ${
-                lateVerified
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-              }`}
+              className={`mt-2 rounded-lg border px-3 py-2 text-[11px] font-medium ${lateVerified
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                }`}
             >
               {reconcileNotice}
             </div>
           )}
 
-          {(orderId || paymentId) && (
+          {bookingUid && (
             <div className="border-t border-white/10 pt-2.5 mt-2.5 font-mono text-[11px] text-white/50 space-y-1">
-              {orderId && (
-                <p className="truncate">
-                  <span className="text-white/30 uppercase">Order ID:</span> {orderId}
-                </p>
-              )}
-              {paymentId && (
-                <p className="truncate">
-                  <span className="text-white/30 uppercase">Payment ID:</span> {paymentId}
-                </p>
-              )}
+              <p className="truncate">
+                <span className="text-white/30 uppercase">TiQR Booking UID:</span>{' '}
+                {bookingUid}
+              </p>
             </div>
           )}
         </div>
 
         {/* Action Buttons */}
         <div className="space-y-3">
-          {orderId && !lateVerified && (
+          {bookingUid && !lateVerified && (
             <button
               type="button"
-              onClick={() => checkLateBoundaryPayment(false)}
+              onClick={() => checkTiqrBookingStatus(false)}
               disabled={reconciling}
               className="w-full flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-4 py-3 text-xs font-bold uppercase tracking-wider text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${reconciling ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${reconciling ? 'animate-spin' : ''}`}
+              />
               <span>
                 {reconciling
-                  ? 'Checking Razorpay Server…'
-                  : 'Paid Right at the 5-Min Mark? Verify Status'}
+                  ? 'Checking TiQR Server…'
+                  : 'Amount Debited? Re-check TiQR Payment Status'}
               </span>
             </button>
           )}
@@ -290,10 +254,11 @@ function FailureContent() {
 
         <p className="mt-6 text-[11px] text-white/40">
           Need immediate assistance? Email us at{' '}
-          <span className="text-white/70 font-mono">{CONTACT_EMAIL || 'helpdesk.dhanak2027@gmail.com'}</span>
+          <span className="text-white/70 font-mono">
+            {CONTACT_EMAIL || 'helpdesk.dhanak2027@gmail.com'}
+          </span>
         </p>
       </motion.div>
     </div>
   );
 }
-

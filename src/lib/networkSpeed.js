@@ -225,19 +225,25 @@ function snapToValidWidth(w) {
 
 /**
  * Returns an image URL adapted to the user's internet speed:
- * - 'fast'   -> original src untouched (full original resolution & quality)
+ * - 'fast'   -> Next.js AVIF/WebP optimized & resized to targetWidth (q=75)
  * - 'medium' -> compressed 3G-friendly variant (q=50, up to 1080px)
- * - 'slow'   -> compact 2G/Save-Data variant (q=25, up to 640px)
+ * - 'slow'   -> compact 2G/Save-Data variant (q=50, up to 640px)
  */
 export function getAdaptiveImageUrl(src, { width = 1080, tier = currentTier } = {}) {
   if (!src || typeof src !== 'string') return src;
 
-  if (src.endsWith('.svg') || src.startsWith('data:') || src.startsWith('blob:')) {
+  if (
+    src.endsWith('.svg') ||
+    src.startsWith('data:') ||
+    src.startsWith('blob:') ||
+    src.startsWith('/_next/image')
+  ) {
     return src;
   }
 
   if (tier === 'fast') {
-    return src;
+    const targetWidth = snapToValidWidth(Math.min(width || 1080, 1200));
+    return `/_next/image?url=${encodeURIComponent(src)}&w=${targetWidth}&q=75`;
   }
 
   if (tier === 'slow') {

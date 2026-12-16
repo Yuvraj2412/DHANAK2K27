@@ -28,6 +28,9 @@ const nextConfig = {
   // shows up as random sign-outs while navigating. Doesn't affect prod
   // (Strict Mode's double-invoke is dev-only regardless of this flag).
   reactStrictMode: false,
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'framer-motion'],
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
     qualities: [25, 50, 75, 100],
@@ -59,7 +62,7 @@ const nextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(self), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com")',
+            value: 'camera=(self), microphone=(), geolocation=(), payment=(self "https://tiqr.events" "https://api.tiqr.events")',
           },
         ],
       },

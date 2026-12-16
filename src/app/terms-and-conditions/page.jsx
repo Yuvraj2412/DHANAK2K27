@@ -22,7 +22,7 @@ const sections = [
     title: 'Acceptance of Terms',
     body: [
       `Welcome to the official website of ${FEST_NAME} ${FEST_YEAR}, the Annual Cultural Festival of the ${FEST_INSTITUTE} (${FEST_INSTITUTE_SHORT}), Department of Space, Government of India, located at ${FEST_LOCATION}.`,
-      `By accessing this website, creating an attendee profile, adding items to your cart, or completing a payment via Razorpay Standard Checkout, you agree to be bound by these Terms and Conditions, our Privacy Policy, our Refund & Cancellation Policy, and our Shipping & Delivery Policy. If you do not agree with any part of these terms, please refrain from using this website or registering for festival activities.`,
+      `By accessing this website, creating an attendee profile, adding items to your cart, or completing a payment via the TiQR Events checkout portal, you agree to be bound by these Terms and Conditions, our Privacy Policy, our Refund & Cancellation Policy, and our Shipping & Delivery Policy. If you do not agree with any part of these terms, please refrain from using this website or registering for festival activities.`,
     ],
   },
   {
@@ -38,11 +38,11 @@ const sections = [
   },
   {
     number: '03',
-    title: 'Pricing, Currency & Payment Terms (Razorpay)',
+    title: 'Pricing, Currency & Payment Terms (TiQR Events)',
     bullets: [
       'All registration fees, workshop tickets, event fees, accommodation charges, foodfest orders, and merchandise prices on this website are listed in Indian Rupees (INR / ₹) and are inclusive of applicable taxes unless stated otherwise.',
-      'Online payments are processed through Razorpay Software Private Limited ("Razorpay") supporting UPI, QR Code, Credit/Debit Cards, NetBanking, and Wallets.',
-      'A registration or purchase is marked as "Confirmed / Paid" in our database only after our server cryptographically verifies the HMAC-SHA256 payment signature returned by Razorpay or receives an authenticated payment.captured / order.paid webhook event from Razorpay.',
+      'Online payments are processed through TiQR Events ("TiQR") and its authorized payment gateway partners supporting UPI, QR Code, Credit/Debit Cards, NetBanking, and Wallets.',
+      'A registration or purchase is marked as "Confirmed / Paid" in our database only after our server verifies the confirmed booking status directly with the TiQR Events API or receives a confirmed booking webhook from TiQR.',
       'You agree to use only valid payment instruments that you are legally authorized to use. Dhanak IIST is not liable for bank server downtime, declined authorizations, daily UPI limit restrictions, or incorrect VPA/OTP entries during checkout.',
     ],
   },
@@ -95,7 +95,7 @@ export default function TermsAndConditionsPage() {
     <SimplePageShell
       eyebrow={`${FEST_NAME} ${FEST_YEAR} · Legal & Compliance`}
       title="Terms & Conditions"
-      subtitle="Official rules and terms of service governing website usage, Razorpay payments, team registrations, and campus participation at Dhanak IIST."
+      subtitle="Official rules and terms of service governing website usage, TiQR ticketing payments, team registrations, and campus participation at Dhanak IIST."
       maxWidth="max-w-4xl"
     >
       <div className="space-y-6">

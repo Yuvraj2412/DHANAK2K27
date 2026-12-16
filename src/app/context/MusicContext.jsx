@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 const TRACK_SRC = "/sounds/tansyn.mp3";
 const TRACK_VOLUME = 0.1;
@@ -13,41 +13,40 @@ const MusicContext = createContext({
 
 export const useMusic = () => useContext(MusicContext);
 
-// Mounted once in the root layout so it persists across client-side
-// navigation (layouts don't remount on route change) — background music
-// keeps playing continuously site-wide instead of restarting per page.
-//
-// Single control path only: the track auto-starts muted on mount (browsers
-// always allow silent autoplay), so it's genuinely playing — not paused —
-// the instant it loads, and the vinyl-disc toggle is the ONE place that
-// unmutes/pauses/resumes it. There used to be a second path (a document-
-// wide "first click anywhere" listener) racing against the disc's own
-// click handler — that's what caused needing two clicks (mute, then
-// unmute) to actually hear anything. Removed.
+// Mounted once in the root layout so playback persists across client-side
+// navigation. Audio is lazily initialized ONLY when the user clicks the vinyl
+// disc toggle (instead of eagerly downloading the 2.3 MB MP3 muted on every
+// page load), keeping initial network payloads lean while preserving instant
+// one-click play/pause behavior.
 export function MusicProvider({ children }) {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const audioRef = useRef(null);
-  const userPausedRef = useRef(false);
+  const userPausedRef = useRef(true);
 
-  useEffect(() => {
+  const ensureAudio = useCallback(() => {
+    if (audioRef.current) return audioRef.current;
+
     const audio = new Audio(TRACK_SRC);
     audio.loop = true;
     audio.volume = TRACK_VOLUME;
-    audio.muted = true;
+    audio.preload = "none";
     audioRef.current = audio;
 
-    // Starts muted by default — the vinyl-disc toggle is what unmutes it.
-    audio.play().then(() => setPlaying(true)).catch(() => {});
+    const onPause = () => {
+      if (userPausedRef.current || document.hidden) return;
+      audio.play().catch(() => {});
+    };
+    audio.addEventListener("pause", onPause);
+    audio._cleanupPause = () => audio.removeEventListener("pause", onPause);
 
-    // Pause only when the tab is genuinely hidden (visibilitychange — the
-    // one unambiguous "user actually left" signal). There used to also be
-    // a window blur/focus pair meant to catch switching to another
-    // application, but window blur fires on plenty of same-tab things too
-    // (an element inside the page taking focus, certain navigations, etc.)
-    // — that false-positive was pausing the music on ordinary in-app
-    // navigation, e.g. opening an event's detail page.
+    return audio;
+  }, []);
+
+  useEffect(() => {
     const onVisibility = () => {
+      const audio = audioRef.current;
+      if (!audio) return;
       if (document.hidden) {
         audio.pause();
       } else if (!userPausedRef.current) {
@@ -56,50 +55,43 @@ export function MusicProvider({ children }) {
     };
     document.addEventListener("visibilitychange", onVisibility);
 
-    // Belt-and-suspenders: something else on the page (a newly-mounted
-    // autoplaying <video> — e.g. FetchIntro's loading background — can
-    // make the browser's own media-focus heuristics pause other playing
-    // media, independent of any of our own listeners above). Rather than
-    // chase every possible external trigger, just treat any pause that
-    // wasn't us calling toggle() and isn't a hidden tab as unintended, and
-    // resume automatically.
-    const onPause = () => {
-      if (userPausedRef.current || document.hidden) return;
-      audio.play().catch(() => {});
-    };
-    audio.addEventListener("pause", onPause);
-
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      audio.removeEventListener("pause", onPause);
-      audio.pause();
-      audio.src = "";
+      const audio = audioRef.current;
+      if (audio) {
+        audio._cleanupPause?.();
+        audio.pause();
+        audio.src = "";
+        audioRef.current = null;
+      }
     };
   }, []);
 
-  const toggle = () => {
-    const audio = audioRef.current;
+  const toggle = useCallback(() => {
+    const audio = ensureAudio();
     if (!audio) return;
 
-    // Ground truth from the element itself, not React state — avoids any
-    // stale-closure edge cases.
-    if (audio.paused) {
+    if (audio.paused || audio.muted) {
       userPausedRef.current = false;
       audio.muted = false;
       audio.volume = TRACK_VOLUME;
-      audio.play().then(() => setPlaying(true)).catch(() => {});
-      setMuted(false);
-    } else if (audio.muted) {
-      audio.muted = false;
-      audio.volume = TRACK_VOLUME;
-      setPlaying(true);
-      setMuted(false);
+      audio
+        .play()
+        .then(() => {
+          setPlaying(true);
+          setMuted(false);
+        })
+        .catch(() => {});
     } else {
       userPausedRef.current = true;
       audio.pause();
       setPlaying(false);
     }
-  };
+  }, [ensureAudio]);
 
-  return <MusicContext.Provider value={{ playing, muted, toggle }}>{children}</MusicContext.Provider>;
+  return (
+    <MusicContext.Provider value={{ playing, muted, toggle }}>
+      {children}
+    </MusicContext.Provider>
+  );
 }

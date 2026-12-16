@@ -1,287 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { motion, AnimatePresence, useScroll, useTransform } from "framer-motion";
+import dynamic from "next/dynamic";
+import { motion, useScroll, useTransform } from "framer-motion";
 import { FEST_NAME, FEST_YEAR, FEST_TAGLINE, FEST_SUBTITLE, FEST_INSTITUTE, FEST_INSTITUTE_SHORT, FESTIVAL_DAYS } from "@/lib/festConfig";
 import { DHANAK_WORKSHOPS } from "@/lib/dhanakWorkshops";
 import { DHANAK_EVENTS } from "@/lib/dhanakEvents";
 import LavaWorkshopTile from "./components/LavaWorkshopTile";
 import Dhanak3DTitle from "./components/Dhanak3DTitle";
-import IlluminatedTileBackdrop from "./components/IlluminatedTileBackdrop";
 import ChunkyImage from "./components/ChunkyImage";
-import CertificateNotification from "./components/CertificateNotification";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SPARK CURSOR CANVAS
-// Canvas that draws dissipating spark particles following the mouse
-// ─────────────────────────────────────────────────────────────────────────────
-function SparkCanvas() {
-  const canvasRef = useRef(null);
-  const particles = useRef([]);
-  const rafRef = useRef(null);
-  const mouse = useRef({ x: -999, y: -999 });
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-
-    const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    const onMouseMove = (e) => {
-      mouse.current = { x: e.clientX, y: e.clientY };
-      // Spawn 2-4 particles per move
-      const count = 2 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 0.5 + Math.random() * 2;
-        particles.current.push({
-          x: e.clientX,
-          y: e.clientY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.8, // bias upward
-          life: 1,
-          decay: 0.025 + Math.random() * 0.035,
-          size: 1.5 + Math.random() * 2.5,
-          hue: 20 + Math.random() * 30, // orange-gold range
-        });
-      }
-    };
-
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
-
-    const draw = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      particles.current = particles.current.filter((p) => p.life > 0);
-      for (const p of particles.current) {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.04; // gravity
-        p.vx *= 0.98;
-        p.life -= p.decay;
-        if (p.life <= 0) continue;
-        const radius = Math.max(0, p.size * p.life);
-        if (radius <= 0) continue;
-
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, Math.max(0, p.life));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = `hsl(${p.hue}, 100%, 60%)`;
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = `hsl(${p.hue}, 100%, 55%)`;
-        ctx.fill();
-        ctx.restore();
-      }
-      rafRef.current = requestAnimationFrame(draw);
-    };
-    draw();
-
-    return () => {
-      window.removeEventListener("resize", resize);
-      window.removeEventListener("mousemove", onMouseMove);
-      cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      className="pointer-events-none fixed inset-0 z-[50]"
-      style={{ mixBlendMode: "screen" }}
-    />
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// EMBER INTRO SCREEN
-// Dark charcoal screen → pulsing single ember → click "Enter" → explodes
-// ─────────────────────────────────────────────────────────────────────────────
-function EmberIntro({ onEnter }) {
-  const [phase, setPhase] = useState("idle"); // idle → exploding → done
-  const canvasRef = useRef(null);
-  const explodeParticles = useRef([]);
-  const rafRef = useRef(null);
-
-  const triggerExplosion = useCallback(() => {
-    if (phase !== "idle") return;
-    setPhase("exploding");
-
-    const canvas = canvasRef.current;
-    if (!canvas) { onEnter(); return; }
-    const ctx = canvas.getContext("2d");
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    const cx = canvas.width / 2;
-    const cy = canvas.height / 2;
-
-    // Spawn 180 explosion particles
-    for (let i = 0; i < 180; i++) {
-      const angle = (Math.PI * 2 * i) / 180 + Math.random() * 0.3;
-      const speed = 2 + Math.random() * 12;
-      explodeParticles.current.push({
-        x: cx, y: cy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: 1,
-        decay: 0.012 + Math.random() * 0.02,
-        size: 2 + Math.random() * 5,
-        hue: 10 + Math.random() * 50,
-      });
-    }
-
-    let startTime = null;
-    const explodeDraw = (ts) => {
-      if (!startTime) startTime = ts;
-      const elapsed = ts - startTime;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      explodeParticles.current = explodeParticles.current.filter((p) => p.life > 0);
-      for (const p of explodeParticles.current) {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.08;
-        p.vx *= 0.97;
-        p.life -= p.decay;
-        if (p.life <= 0) continue;
-        const radius = Math.max(0, p.size * p.life);
-        if (radius <= 0) continue;
-
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, Math.max(0, p.life));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = `hsl(${p.hue}, 100%, 60%)`;
-        ctx.shadowBlur = 14;
-        ctx.shadowColor = `hsl(${p.hue}, 100%, 55%)`;
-        ctx.fill();
-        ctx.restore();
-      }
-      if (elapsed < 1200 && explodeParticles.current.length > 0) {
-        rafRef.current = requestAnimationFrame(explodeDraw);
-      } else {
-        onEnter();
-      }
-    };
-    rafRef.current = requestAnimationFrame(explodeDraw);
-  }, [phase, onEnter]);
-
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
-
-  return (
-    <motion.div
-      data-fest-intro="true"
-      className="fixed inset-0 z-[300] flex flex-col items-center justify-center select-none"
-      style={{ background: "#080604" }}
-      animate={phase === "exploding" ? { opacity: 0 } : { opacity: 1 }}
-      transition={{ duration: 0.8, delay: phase === "exploding" ? 0.6 : 0 }}
-    >
-      {/* Interactive Glowing Geometric Tile Pattern */}
-      <IlluminatedTileBackdrop />
-
-      {/* Explosion canvas */}
-      <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-10" />
-
-      {/* Flapping Phoenix Medallion */}
-      <div className="relative flex items-center justify-center mb-10 cursor-pointer" onClick={triggerExplosion}>
-        {/* Outer glow rings */}
-        {[0, 1, 2].map((i) => (
-          <motion.div
-            key={i}
-            className="absolute rounded-full pointer-events-none"
-            style={{ border: "1px solid rgba(255,69,0,0.35)", borderRadius: "50%" }}
-            animate={{ width: [90, 170 + i * 40], height: [90, 170 + i * 40], opacity: [0.6, 0] }}
-            transition={{ duration: 2.2 + i * 0.5, repeat: Infinity, ease: "easeOut", delay: i * 0.4 }}
-          />
-        ))}
-
-        {/* Official 3D Dhanak Emblem */}
-        <motion.div
-          animate={{ scale: [1, 1.06, 1], y: [0, -4, 0] }}
-          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-          whileHover={{ scale: 1.15 }}
-          whileTap={{ scale: 0.95 }}
-          className="relative z-10 w-28 h-28 sm:w-36 sm:h-36"
-          style={{ perspective: 800, transformStyle: "preserve-3d" }}
-        >
-          {/* Pulsing Ember Aura */}
-          <div
-            className="absolute inset-0 rounded-full"
-            style={{
-              background: "radial-gradient(circle, rgba(255,107,0,0.55) 0%, rgba(255,184,0,0.22) 50%, transparent 75%)",
-              filter: "blur(14px)",
-            }}
-          />
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Image
-              src="/assets/dhanak-logo.png"
-              alt="Official Dhanak Logo"
-              width={144}
-              height={144}
-              sizes="(max-width: 640px) 112px, 144px"
-              priority
-              className="w-full h-full object-contain filter drop-shadow-[0_0_24px_rgba(255,107,0,0.85)] drop-shadow-[0_0_48px_rgba(255,60,0,0.45)]"
-            />
-          </div>
-        </motion.div>
-      </div>
-
-      {/* 3D Festival name with Fire & Ash Reaction */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.6, duration: 1 }}
-        className="text-center mb-2 max-w-full px-3"
-      >
-        <Dhanak3DTitle
-          text={FEST_NAME}
-          fontSize="clamp(2.2rem,9vw,5.6rem)"
-          letterSpacing="0.16em"
-        />
-      </motion.div>
-
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 1, duration: 0.8 }}
-        className="brand-tagline-cinzel text-sm sm:text-base tracking-[0.24em] sm:tracking-[0.36em] mb-14 font-bold text-center px-4"
-      >
-        {FEST_TAGLINE}
-      </motion.p>
-
-      {/* Click-to-enter button */}
-      <motion.button
-        onClick={triggerExplosion}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 1.4, duration: 0.6 }}
-        whileHover={{ y: -1 }}
-        whileTap={{ scale: 0.98 }}
-        className="btn-primary relative px-9 py-3.5 text-xs tracking-[0.14em]"
-      >
-        <span>Enter the Fest</span>
-        <span aria-hidden="true">→</span>
-      </motion.button>
-
-      {/* IIST credit */}
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 0.85 }}
-        transition={{ delay: 2 }}
-        className="absolute bottom-8 font-mono text-[10px] tracking-[0.35em] uppercase font-bold"
-        style={{ color: "#FFFFFF", textShadow: "0 2px 8px #000000, 0 0 14px #000000" }}
-      >
-        Indian Institute of Space Science and Technology · 2027
-      </motion.p>
-    </motion.div>
-  );
-}
+const CertificateNotification = dynamic(
+  () => import("./components/CertificateNotification"),
+  { ssr: false }
+);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SCROLL FIRE BACKGROUND — intensity grows from grey to fire as you scroll
@@ -308,10 +42,7 @@ function HeroSection() {
   return (
     <section className="relative z-10 min-h-[100dvh] flex flex-col items-center justify-center text-center px-4 sm:px-6 pt-20 sm:pt-28 pb-16 sm:pb-20 overflow-hidden">
       {/* Eyebrow */}
-      <motion.p
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.7 }}
+      <p
         className="font-mono text-[10px] sm:text-xs tracking-[0.2em] sm:tracking-[0.45em] uppercase mb-5 font-black px-3.5 sm:px-4 py-1.5 rounded-full max-w-full"
         style={{
           color: "#FFFFFF",
@@ -322,15 +53,10 @@ function HeroSection() {
         }}
       >
         {FEST_INSTITUTE_SHORT} · Valiamala · Cultural Festival {FEST_YEAR}
-      </motion.p>
+      </p>
 
       {/* Dhanak Phoenix Medallion */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.7, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 1, ease: [0.22, 1, 0.36, 1] }}
-        className="relative mb-4 sm:mb-6 pointer-events-none"
-      >
+      <div className="relative mb-4 sm:mb-6 pointer-events-none">
         <div className="relative w-32 h-32 sm:w-44 sm:h-44 mx-auto">
           {/* Pulsing ambient flame aura behind logo */}
           <div
@@ -347,46 +73,32 @@ function HeroSection() {
             height={176}
             sizes="(max-width: 640px) 128px, 176px"
             priority
+            fetchPriority="high"
             className="relative z-10 w-full h-full object-contain filter drop-shadow-[0_0_28px_rgba(255,107,0,0.85)] drop-shadow-[0_0_54px_rgba(255,60,0,0.4)]"
           />
         </div>
-      </motion.div>
+      </div>
 
       {/* 3D Main headline with Fire & Ash Reaction */}
-      <motion.div
-        initial={{ opacity: 0, y: 32 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4, duration: 0.9, ease: [0.23, 1, 0.32, 1] }}
-        className="relative mb-4 text-center max-w-full"
-      >
+      <div className="relative mb-4 text-center max-w-full">
         <Dhanak3DTitle
           text={FEST_NAME}
           fontSize="clamp(2.55rem,13vw,9.8rem)"
           letterSpacing="0.12em"
         />
-      </motion.div>
+      </div>
 
       {/* Theme tagline */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: 0.7, duration: 0.7 }}
-        className="mb-5"
-      >
+      <div className="mb-5">
         <span
           className="inline-block brand-tagline-cinzel text-sm sm:text-lg tracking-[0.24em] sm:tracking-[0.42em] font-bold max-w-full"
         >
           {FEST_TAGLINE}
         </span>
-      </motion.div>
+      </div>
 
       {/* IIST Logo & Institute Name */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.82, duration: 0.7 }}
-        className="flex flex-col items-center gap-2.5 mb-8"
-      >
+      <div className="flex flex-col items-center gap-2.5 mb-8">
         <div
           className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden bg-white border border-white/40"
           style={{
@@ -412,13 +124,10 @@ function HeroSection() {
         >
           {FEST_INSTITUTE}
         </p>
-      </motion.div>
+      </div>
 
       {/* Sub-description */}
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.95, duration: 0.7 }}
+      <p
         className="max-w-md text-sm sm:text-base leading-relaxed mb-14 font-extrabold"
         style={{
           color: "#FFFFFF",
@@ -426,15 +135,10 @@ function HeroSection() {
         }}
       >
         {FEST_SUBTITLE}. Where culture reignites and every spark becomes a flame.
-      </motion.p>
+      </p>
 
       {/* CTA Buttons */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 1.1, duration: 0.6 }}
-        className="flex flex-wrap gap-3.5 justify-center"
-      >
+      <div className="flex flex-wrap gap-3.5 justify-center">
         <Link href="/events" className="btn-primary px-6 py-3">
           <span>Explore Events</span>
           <span aria-hidden="true">→</span>
@@ -452,7 +156,7 @@ function HeroSection() {
         >
           <span>About Dhanak</span>
         </Link>
-      </motion.div>
+      </div>
 
       {/* Scroll hint */}
       <motion.div
@@ -717,7 +421,7 @@ const ABOUT_SLIDES = [
 function AboutSlideshow() {
   const [slideState, setSlideState] = useState(() => ({
     current: 0,
-    mounted: [0, 1 % ABOUT_SLIDES.length],
+    mounted: [0],
   }));
   const [isPaused, setIsPaused] = useState(false);
   const { current, mounted } = slideState;
@@ -757,7 +461,7 @@ function AboutSlideshow() {
             <ChunkyImage
               src={slide.src}
               alt={slide.alt}
-              priority={idx === 0}
+              loading="lazy"
               targetWidth={828}
               className={`w-full h-full object-cover ${slide.positionClass || "object-top"}`}
             />
@@ -1090,11 +794,10 @@ function AboutIISTSection() {
 // MAIN PAGE
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DhanakHomePage() {
-  const containerRef = useRef(null);
-  const { scrollYProgress } = useScroll({ target: containerRef, offset: ["start start", "end end"] });
+  const { scrollYProgress } = useScroll();
 
   return (
-    <div ref={containerRef} className="relative" style={{ background: "#0C0A09" }}>
+    <div className="relative" style={{ background: "#0C0A09" }}>
       {/* Scroll-reactive fire background */}
       <ScrollFireBg progress={scrollYProgress} />
 

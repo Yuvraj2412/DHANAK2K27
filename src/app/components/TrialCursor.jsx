@@ -12,21 +12,24 @@ const MAX_EMBERS = 32;
 
 export default function TrialCursor() {
   useEffect(() => {
+    // Measure viewport BEFORE inserting canvas into DOM to avoid synchronous forced reflow
+    let W = window.innerWidth;
+    let H = window.innerHeight;
     const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
     canvas.style.cssText =
       "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99998;";
-    document.body.appendChild(canvas);
     const ctx = canvas.getContext("2d");
+    document.body.appendChild(canvas);
 
-    let W = 0, H = 0;
     const resize = () => {
       W = window.innerWidth;
       H = window.innerHeight;
       canvas.width = W;
       canvas.height = H;
     };
-    resize();
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", resize, { passive: true });
 
     const embers = [];
     let lx = null, ly = null, carry = 0;

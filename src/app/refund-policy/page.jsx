@@ -30,9 +30,9 @@ const sections = [
     title: 'Failed, Interrupted, or Duplicate Transactions (Auto-Refund)',
     bullets: [
       'No Registration Recorded on Payment Failure: Our database records a registration only after cryptographic verification of a successful payment. If a payment fails or is interrupted, no pass is issued.',
-      'Amount Debited but Pass Not Generated: If an amount is debited from your bank account, credit/debit card, or UPI ID due to a network drop or bank timeout without order confirmation, the transaction is automatically reconciled by Razorpay and your issuing bank.',
-      'Duplicate Payments: If you are accidentally charged twice for the same workshop, event, or item, 100% of the duplicate transaction amount is eligible for a full refund upon verification of the Razorpay Payment IDs.',
-      'Refund Timeline (5–7 Business Days): All eligible refunds for failed, uncaptured, or duplicate transactions are processed through Razorpay and credited back to the original source of payment (Bank Account, UPI, Card, or Wallet) within 5 to 7 working days.',
+      'Amount Debited but Pass Not Generated: If an amount is debited from your bank account, credit/debit card, or UPI ID due to a network drop or bank timeout without booking confirmation, the transaction is reconciled with TiQR Events and your issuing bank.',
+      'Duplicate Payments: If you are accidentally charged twice for the same workshop, event, or item, 100% of the duplicate transaction amount is eligible for a full refund upon verification of the TiQR Booking UIDs.',
+      'Refund Timeline (5–7 Business Days): All eligible refunds for failed, uncaptured, or duplicate transactions are processed through TiQR Events and its payment partner and credited back to the original source of payment (Bank Account, UPI, Card, or Wallet) within 5 to 7 working days.',
     ],
   },
   {
@@ -60,7 +60,7 @@ const sections = [
     bullets: [
       'Your Registered Full Name, Email Address, and Mobile Number',
       'Your Unique Attendee ID (e.g., DHN-XXXXXX)',
-      'Razorpay Order ID (e.g., order_...) and Razorpay Payment ID (e.g., pay_...) or UTR / Bank Reference Number',
+      'TiQR Booking UID / TiQR Booking ID or UTR / Bank Reference Number',
       'Screenshot of the payment debit confirmation',
     ],
   },
@@ -71,7 +71,7 @@ export default function RefundPolicyPage() {
     <SimplePageShell
       eyebrow={`${FEST_NAME} ${FEST_YEAR} · Legal & Compliance`}
       title="Refund & Cancellation Policy"
-      subtitle="Clear guidelines on cancellations, duplicate payment reversals, and Razorpay refund timelines (5–7 business days)."
+      subtitle="Clear guidelines on cancellations, duplicate payment reversals, and TiQR refund timelines (5–7 business days)."
       maxWidth="max-w-4xl"
     >
       <div className="space-y-6">
@@ -83,7 +83,7 @@ export default function RefundPolicyPage() {
             5 to 7 Business Days to Original Payment Method
           </div>
           <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-[11px] text-emerald-300">
-            Razorpay Verified Refunds
+            TiQR Verified Refunds
           </span>
         </div>
 

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 
 import { createClient } from '@supabase/supabase-js';
-import { startRazorpayCheckout } from '@/lib/checkout';
+import { getTicketMap } from '@/lib/ticketStore';
 import FetchIntro from '../components/FetchIntro';
 import useBodyScrollLock from '../hooks/useBodyScrollLock';
 import { details } from 'framer-motion/client';
@@ -841,46 +841,143 @@ export default function WorkshopRegistration() {
         ? normalizedMerchSize
         : '';
 
-      const itemsToPay = payableItems.map((id) => {
-        const ws = workshops.find((w) => w.id === id);
-        if (ws) {
-          return {
-            id: ws.id,
-            kind: 'workshop',
-            title: ws.name,
-            unitPrice: ws.price,
-            qty: 1,
-          };
-        }
-        if (id === '5') {
-          return {
-            id: merchItem.id,
-            kind: 'merch',
-            title: merchItem.name,
-            unitPrice: merchItem.price,
-            qty: 1,
-          };
-        }
-        if (id === '6') {
-          return {
-            id: summerSchoolItem.id,
-            kind: 'workshop',
-            title: summerSchoolItem.name,
-            unitPrice: summerSchoolItem.price,
-            qty: 1,
-          };
-        }
-        return {
-          id,
-          kind: 'workshop',
-          title: `Item ${id}`,
-          unitPrice: 299,
-          qty: 1,
-        };
+      const TICKET_MAPPING = await getTicketMap();
+      const baseUrl = window.location.origin;
+      const callback_url = `${baseUrl}/payment-success`;
+
+      const participant = {
+        first_name: formData.name.split(' ')[0] || '',
+        last_name: formData.name.split(' ').slice(1).join(' ') || '',
+        phone_number: `+91${formData.phone.replace(/\D/g, '').slice(-10)}`,
+        email: formData.email.toLowerCase().trim(),
+      };
+
+      const metaBase = (extra) => ({
+        college: formData.college,
+        is_new_registration: registeredItems.length === 0 ? 'true' : 'false',
+        ...extra,
       });
 
-      // Launch official Razorpay standard checkout
-      await startRazorpayCheckout(itemsToPay, detailsForStorage);
+      const comboFullyPayable =
+        activeCombo &&
+        activeCombo.ids.every((id) => payableItems.includes(id)) &&
+        TICKET_MAPPING[activeCombo.id];
+
+      const bookingLines = [];
+
+      if (comboFullyPayable) {
+        bookingLines.push({
+          ...participant,
+          ticket: TICKET_MAPPING[activeCombo.id],
+          quantity: 1,
+          meta_data: metaBase({
+            internal_id: activeCombo.id,
+            workshop_ids: activeCombo.ids.join(','),
+            is_combo: 'true',
+            combo_name: activeCombo.name,
+          }),
+        });
+        for (const id of payableItems) {
+          if (activeCombo.ids.includes(id)) continue;
+          bookingLines.push({
+            ...participant,
+            ticket: TICKET_MAPPING[id],
+            quantity: 1,
+            meta_data: metaBase({
+              internal_id: id,
+              workshop_ids: id,
+              is_combo: 'false',
+              combo_name: 'none',
+            }),
+          });
+        }
+      } else {
+        for (const id of payableItems) {
+          bookingLines.push({
+            ...participant,
+            ticket: TICKET_MAPPING[id],
+            quantity: 1,
+            meta_data: metaBase({
+              internal_id: id,
+              workshop_ids: id,
+              is_combo: 'false',
+              combo_name: 'none',
+            }),
+          });
+        }
+      }
+
+      if (bookingLines.some((line) => !line.ticket)) {
+        throw new Error(
+          'TiQR ticket ID is not configured yet for one or more selected items. Please configure them in Supabase public.tickets.'
+        );
+      }
+
+      const requestPayload =
+        bookingLines.length > 1
+          ? { bookings: bookingLines, callback_url }
+          : { ...bookingLines[0], callback_url };
+
+      // SAVE TO LOCALSTORAGE (TEMPORARY FOR PAYMENT FLOW)
+      localStorage.setItem(
+        'registration_email',
+        formData.email.toLowerCase().trim()
+      );
+      localStorage.setItem('selected_workshops', payableItems.join(','));
+      localStorage.setItem(
+        'registration_details',
+        JSON.stringify(detailsForStorage)
+      );
+
+      const response = await fetch('/api/tiqr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestPayload),
+      });
+
+      const bookingData = await response.json();
+
+      if (!response.ok) {
+        console.error('[TiQR] booking failed', response.status, bookingData);
+        throw new Error(formatTiqrBookingError(bookingData));
+      }
+
+      const finalUid = bookingData.booking?.uid || bookingData.uid || '';
+      const redirectUrl = pickTiqrPaymentUrl(bookingData, [callback_url]);
+
+      localStorage.setItem(
+        'tiqr_booking_id',
+        String(bookingData.booking?.id || '')
+      );
+      localStorage.setItem('tiqr_booking_uid', finalUid || '');
+      localStorage.setItem(
+        'tiqr_participant_identification_id',
+        bookingData.booking?.participant_identification_id || ''
+      );
+      localStorage.setItem('tiqr_booking_payment_url', redirectUrl || '');
+
+      const isAlreadyConfirmed =
+        String(bookingData.booking?.status || bookingData.status || '').toLowerCase() ===
+          'confirmed' ||
+        (Array.isArray(bookingData.bookings) &&
+          bookingData.bookings.length > 0 &&
+          bookingData.bookings.every(
+            (b) => String(b?.status || '').toLowerCase() === 'confirmed'
+          ));
+
+      if (redirectUrl) {
+        window.location.href = redirectUrl;
+      } else if (isAlreadyConfirmed) {
+        window.location.href = `${window.location.origin}/payment-success?uid=${encodeURIComponent(finalUid || '')}`;
+      } else {
+        console.error(
+          '[TiQR] success but no checkout URL — refusing fake success page',
+          bookingData
+        );
+        alert(
+          'Your booking was created, but we could not open the payment page from this response. Please check your email for a payment link from TiQR, or contact support.'
+        );
+      }
     } catch (err) {
       console.error(err);
       const msg =

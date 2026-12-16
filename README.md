@@ -12,7 +12,7 @@ Official web application for **Dhanak 2027**, the Annual Cultural Festival of th
 - **Styling & Animation:** Tailwind CSS v4, Framer Motion, GSAP, Three.js (`@react-three/fiber`, `@react-three/drei`), custom GLSL particle shaders
 - **Database & Auth:** Supabase (`@supabase/supabase-js`, `@supabase/ssr`)
 - **Email & Notifications:** Nodemailer (`nodemailer`) for custom DHANAK-branded verification and password-reset OTP emails
-- **Payments:** Razorpay Standard Checkout (`razorpay`) with HMAC-SHA256 server-side verification & webhook reconciliation
+- **Payments:** TiQR Events (`api.tiqr.events`) hosted ticketing & payment portal with server-side booking status verification & webhook reconciliation (`/api/tiqr/webhook`)
 - **Icons & Utilities:** Lucide React, QRCode, jsQR, SheetJS (`xlsx`)
 
 ---
@@ -26,7 +26,7 @@ Official web application for **Dhanak 2027**, the Annual Cultural Festival of th
   - Google Sign-In / OAuth support (`GoogleSignInButton`)
   - Mandatory profile completion (`ProfileCompletionModal`) prior to registration or checkout
 - **Registration, Teams & Checkout:**
-  - Persistent cart (`/cart`) and Razorpay Standard Checkout (`/payment`, `/payment-success`, `/payment-failure`)
+  - Persistent cart (`/cart`) and TiQR Events checkout flow (`/payment`, `/payment-success`, `/payment-failure`)
   - Team roster builder (`TeamRosterBuilder`) with pre-checkout validation and post-payment teammate management via `/api/team` and Supabase `event_teams`
   - Individual QR-coded fest passes (`DHN-...`) and profile dashboard (`/profile`)
   - Certificate verification (`/certificate/verify`)
@@ -66,10 +66,7 @@ Official web application for **Dhanak 2027**, the Annual Cultural Festival of th
    | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
    | `NEXT_PUBLIC_SUPABASE_KEY` | Yes | Supabase anon / public key |
    | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side Supabase service role key |
-   | `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Yes | Public Razorpay Key ID for Checkout UI |
-   | `RAZORPAY_KEY_ID` | Yes | Server Razorpay Key ID |
-   | `RAZORPAY_KEY_SECRET` | Yes | Server Razorpay Secret (order creation & HMAC verification) |
-   | `RAZORPAY_WEBHOOK_SECRET` | Optional | Razorpay webhook signature verification |
+   TiQR Events (`api.tiqr.events`) requires no API secret in `.env.local` for participant bookings—configure real integer `ticket_id` mappings in Supabase `public.tickets` and register `https://<your-domain>/api/tiqr/webhook` in the TiQR Organizer Dashboard.
    | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Optional | Google OAuth Client ID for Google Sign-In |
    | `GOOGLE_CLIENT_ID` | Optional | Server-side Google ID token verification |
    | `SMTP_USER` | Optional | SMTP / Gmail sender address for DHANAK verification & password-reset OTP emails |
@@ -84,5 +81,5 @@ Official web application for **Dhanak 2027**, the Annual Cultural Festival of th
 
 - **Brand & Navigation Config:** Centralized in `src/lib/festConfig.js`.
 - **Events & Assets:** Event catalog and tile photography live in `src/lib/dhanakEvents.js` and `public/assets/events/`.
-- **Workshops & Combos:** 8 official online workshops configured in `src/lib/dhanakWorkshops.js` with brochures in `public/brochures/`. Combo discounts (Space Combo, UAV Combo, Rover Combo, and 2-workshop Basic Combo) are computed in `src/lib/workshopCombos.js` and applied across cart, checkout, and Razorpay order generation.
+- **Workshops & Combos:** 8 official online workshops configured in `src/lib/dhanakWorkshops.js` with brochures in `public/brochures/`. Combo discounts (Space Combo, UAV Combo, Rover Combo, and 2-workshop Basic Combo) are computed in `src/lib/workshopCombos.js` and applied across cart, payment review, and TiQR combo ticket mapping.
 - **Event Registration Toggle:** Individual event pages currently gated with `"Announcing Later"` can be unlocked or re-locked reversibly via `UNLOCKED_EVENT_IDS` in `src/app/events/[id]/page.jsx`.

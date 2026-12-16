@@ -1,6 +1,6 @@
 // Single source of truth for "has this attendee filled in their profile?".
 // Used by every registration entry point (cards, detail pages, cart, payment)
-// and by /api/razorpay/create-order on the server, so nobody can register for
+// and checked before launching TiQR checkout, so nobody can register for
 // an event/workshop without a complete profile.
 
 export const PROFILE_REQUIRED_FIELDS = [

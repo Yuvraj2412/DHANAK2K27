@@ -25,7 +25,14 @@ export default function LavaEruption() {
     if (isHiddenRoute) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
+    // Read viewport geometry BEFORE inserting the canvas into document.body to avoid forced reflow
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    const dprInit = Math.min(window.devicePixelRatio || 1, 1.5);
+
     const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(W * dprInit);
+    canvas.height = Math.floor(H * dprInit);
     canvas.style.cssText = `
       position: fixed;
       inset: 0;
@@ -35,12 +42,10 @@ export default function LavaEruption() {
       z-index: 999996;
       mix-blend-mode: screen;
     `;
+    const ctx = canvas.getContext("2d", { alpha: true });
+    ctx.setTransform(dprInit, 0, 0, dprInit, 0, 0);
     document.body.appendChild(canvas);
     canvasRef.current = canvas;
-    const ctx = canvas.getContext("2d", { alpha: true });
-
-    let W = window.innerWidth;
-    let H = window.innerHeight;
 
     const resize = () => {
       // Cap DPR to 1.5 to prevent massive 4K fill-rate stalls on high-DPI screens
@@ -52,7 +57,6 @@ export default function LavaEruption() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    resize();
     window.addEventListener("resize", resize, { passive: true });
 
     const spawnSparks = (x, y) => {
