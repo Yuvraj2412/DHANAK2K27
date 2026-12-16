@@ -32,9 +32,10 @@ const CartToast = dynamic(() => import("./CartToast"), {
 });
 
 /**
- * Defers heavy decorative effects (Three.js PhoenixPet, WebGL/2D canvases) and
- * auth-only modals off the initial render critical path so LCP, TBT, and initial
- * JS transfer stay fast while preserving 100% identical visuals once interactive.
+ * Defers heavy decorative effects (Three.js PhoenixPet, WebGL/2D canvases,
+ * cursor spotlight) until first real user interaction so cold initial page
+ * loads keep LCP fast, JS payloads lean, and main-thread tasks short—while
+ * every interactive visitor immediately gets the full visual effects.
  */
 export default function DeferredGlobalShell() {
   const { user } = useAuth();
@@ -42,6 +43,14 @@ export default function DeferredGlobalShell() {
 
   useEffect(() => {
     let activated = false;
+    const events = ["pointermove", "pointerdown", "scroll", "keydown", "touchstart"];
+
+    const cleanup = () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, activate);
+      }
+    };
+
     const activate = () => {
       if (activated) return;
       activated = true;
@@ -49,25 +58,8 @@ export default function DeferredGlobalShell() {
       cleanup();
     };
 
-    const events = ["pointermove", "pointerdown", "scroll", "keydown", "touchstart"];
-    const cleanup = () => {
-      for (const ev of events) {
-        window.removeEventListener(ev, activate, { passive: true });
-      }
-      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
-      clearTimeout(timerId);
-    };
-
     for (const ev of events) {
       window.addEventListener(ev, activate, { passive: true, once: true });
-    }
-
-    let idleId = null;
-    const timerId = setTimeout(activate, 2200);
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(activate, { timeout: 2200 });
     }
 
     return cleanup;
@@ -75,13 +67,14 @@ export default function DeferredGlobalShell() {
 
   return (
     <>
+      <NetworkStatusToast />
+      <CartToast />
+
       {effectsReady && (
         <>
           <CursorTrialWrapper />
           <PhoenixPet />
           <LavaEruption />
-          <NetworkStatusToast />
-          <CartToast />
         </>
       )}
 

@@ -250,17 +250,6 @@ export default function IlluminatedTileBackdrop() {
         }
       `}</style>
 
-      {/* 1. Base Unlit Deep Black State (rotated -90deg on portrait mobile so full phoenix fills screen vertically) */}
-      <div className="absolute inset-0 overflow-hidden" style={{ opacity: 0.01 }}>
-        <div
-          className="phoenix-poster-layer"
-          style={{
-            backgroundImage: CONCEPT_ART_BG,
-            filter: "brightness(0.18) contrast(1.3) saturate(0.4)",
-          }}
-        />
-      </div>
-
       {/* Atmospheric pure dark veil ensuring unlit areas stay deeply black */}
       <div
         className="absolute inset-0"

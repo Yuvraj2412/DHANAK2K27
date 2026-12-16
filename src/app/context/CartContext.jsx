@@ -1,13 +1,13 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseLazy';
 import { parsePriceLabel } from '@/lib/parsePriceLabel';
-import { DHANAK_WORKSHOPS } from '@/lib/dhanakWorkshops';
+import { WORKSHOP_PRICE_MAP } from '@/lib/workshopPrices';
 import { getAuthoritativeWorkshopPrice } from '@/lib/workshopCombos';
 import { useAuth } from './AuthContext';
 
-const WORKSHOP_META_BY_ID = Object.fromEntries(DHANAK_WORKSHOPS.map((w) => [w.id, w]));
+const WORKSHOP_META_BY_ID = WORKSHOP_PRICE_MAP;
 
 const STORAGE_KEY = 'conscientia_cart';
 const FOOD_IDS = ['breakfast', 'lunch', 'dinner'];
@@ -169,7 +169,13 @@ export function CartProvider({ children }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setItems((prev) => prev.filter((item) => !paidKeys.includes(item.key)));
     // Supabase builders only execute once awaited/then'd.
-    supabase.from('cart_items').delete().eq('user_id', user.id).in('item_key', paidKeys).then(() => {});
+    if (isSupabaseConfigured()) {
+      getSupabaseClient()
+        .then((supabase) =>
+          supabase.from('cart_items').delete().eq('user_id', user.id).in('item_key', paidKeys)
+        )
+        .catch(() => {});
+    }
   }, [user, items, registeredIds, paidDates]);
 
   // Guest cart: mirror localStorage into state, reacting to other tabs.
@@ -203,6 +209,7 @@ export function CartProvider({ children }) {
     }
 
     (async () => {
+      const supabase = await getSupabaseClient();
       const rawGuestItems = readLocalCart();
       const guestItems = normalizeItems(rawGuestItems);
 
@@ -274,6 +281,7 @@ export function CartProvider({ children }) {
 
       if (user && isSupabaseConfigured()) {
         try {
+          const supabase = await getSupabaseClient();
           await supabase
             .from('cart_items')
             .upsert(
@@ -311,6 +319,7 @@ export function CartProvider({ children }) {
 
       if (user && isSupabaseConfigured()) {
         try {
+          const supabase = await getSupabaseClient();
           await supabase
             .from('cart_items')
             .upsert([{ user_id: user.id, item_key: full.key, item_data: full }], { onConflict: 'user_id,item_key' });
@@ -340,6 +349,7 @@ export function CartProvider({ children }) {
 
       if (user && updatedItem && isSupabaseConfigured()) {
         try {
+          const supabase = await getSupabaseClient();
           await supabase
             .from('cart_items')
             .upsert(
@@ -377,6 +387,7 @@ export function CartProvider({ children }) {
 
       if (user && isSupabaseConfigured()) {
         try {
+          const supabase = await getSupabaseClient();
           await supabase
             .from('cart_items')
             .delete()
@@ -395,6 +406,7 @@ export function CartProvider({ children }) {
     setItems([]);
     if (user && isSupabaseConfigured()) {
       try {
+        const supabase = await getSupabaseClient();
         await supabase.from('cart_items').delete().eq('user_id', user.id);
       } catch (e) {
         console.warn('[CartContext] remote clear failed', e);

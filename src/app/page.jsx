@@ -1,39 +1,53 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import dynamic from "next/dynamic";
-import { motion, useScroll, useTransform } from "framer-motion";
-import { FEST_NAME, FEST_YEAR, FEST_TAGLINE, FEST_SUBTITLE, FEST_INSTITUTE, FEST_INSTITUTE_SHORT, FESTIVAL_DAYS } from "@/lib/festConfig";
+import {
+  FEST_NAME,
+  FEST_YEAR,
+  FEST_TAGLINE,
+  FEST_SUBTITLE,
+  FEST_INSTITUTE,
+  FEST_INSTITUTE_SHORT,
+  FESTIVAL_DAYS,
+} from "@/lib/festConfig";
 import { DHANAK_WORKSHOPS } from "@/lib/dhanakWorkshops";
 import { DHANAK_EVENTS } from "@/lib/dhanakEvents";
 import LavaWorkshopTile from "./components/LavaWorkshopTile";
 import Dhanak3DTitle from "./components/Dhanak3DTitle";
 import ChunkyImage from "./components/ChunkyImage";
+import {
+  ScrollFireBg,
+  AboutSlideshow,
+  DeferredCertificateNotification,
+} from "./HomeClient";
 
-const CertificateNotification = dynamic(
-  () => import("./components/CertificateNotification"),
-  { ssr: false }
-);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// SCROLL FIRE BACKGROUND — intensity grows from grey to fire as you scroll
-// ─────────────────────────────────────────────────────────────────────────────
-function ScrollFireBg({ progress }) {
-  const fireOpacity = useTransform(progress, [0, 0.5, 1], [0.22, 0.55, 0.9]);
-  return (
-    <motion.div
-      className="fixed inset-0 pointer-events-none z-0"
-      style={{
-        opacity: fireOpacity,
-        willChange: "opacity",
-        background:
-          "radial-gradient(ellipse 100% 70% at 50% 0%, rgba(255,110,0,0.38) 0%, #0C0A09 72%)",
-      }}
-    />
-  );
+// Pick only the lightweight card fields on the server so ~92 KB of full event
+// rulebooks & workshop syllabi are never shipped in the homepage JS bundle.
+function toTileCard(item) {
+  return {
+    id: item.id,
+    title: item.title,
+    subtitle: item.subtitle,
+    type: item.type,
+    section: item.section,
+    image: item.image,
+    eventDate: item.eventDate,
+  };
 }
+
+const HOME_FEATURED_WORKSHOPS = DHANAK_WORKSHOPS.slice(0, 4).map(toTileCard);
+
+const HOME_FEATURED_EVENT_IDS = [
+  "solo-singing",
+  "anime-quiz",
+  "painting",
+  "solo-dance",
+];
+
+const HOME_FEATURED_EVENTS = HOME_FEATURED_EVENT_IDS.map((id) =>
+  DHANAK_EVENTS.find((e) => e.id === id)
+)
+  .filter(Boolean)
+  .map(toTileCard);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: HERO
@@ -62,7 +76,8 @@ function HeroSection() {
           <div
             className="absolute inset-0 rounded-full animate-pulse"
             style={{
-              background: "radial-gradient(circle, rgba(255,100,0,0.55) 0%, rgba(255,184,0,0.22) 50%, transparent 75%)",
+              background:
+                "radial-gradient(circle, rgba(255,100,0,0.55) 0%, rgba(255,184,0,0.22) 50%, transparent 75%)",
               filter: "blur(22px)",
             }}
           />
@@ -90,9 +105,7 @@ function HeroSection() {
 
       {/* Theme tagline */}
       <div className="mb-5">
-        <span
-          className="inline-block brand-tagline-cinzel text-sm sm:text-lg tracking-[0.24em] sm:tracking-[0.42em] font-bold max-w-full"
-        >
+        <span className="inline-block brand-tagline-cinzel text-sm sm:text-lg tracking-[0.24em] sm:tracking-[0.42em] font-bold max-w-full">
           {FEST_TAGLINE}
         </span>
       </div>
@@ -102,7 +115,8 @@ function HeroSection() {
         <div
           className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden bg-white border border-white/40"
           style={{
-            boxShadow: "0 0 22px rgba(255, 255, 255, 0.22), 0 4px 16px rgba(0, 0, 0, 0.85)",
+            boxShadow:
+              "0 0 22px rgba(255, 255, 255, 0.22), 0 4px 16px rgba(0, 0, 0, 0.85)",
           }}
         >
           <Image
@@ -119,7 +133,8 @@ function HeroSection() {
           className="font-mono text-[10px] sm:text-xs tracking-[0.22em] sm:tracking-[0.3em] uppercase font-bold text-center px-2"
           style={{
             color: "#FFFFFF",
-            textShadow: "0 2px 10px #000000, 0 0 18px #000000, 0 0 4px #000000",
+            textShadow:
+              "0 2px 10px #000000, 0 0 18px #000000, 0 0 4px #000000",
           }}
         >
           {FEST_INSTITUTE}
@@ -131,7 +146,8 @@ function HeroSection() {
         className="max-w-md text-sm sm:text-base leading-relaxed mb-14 font-extrabold"
         style={{
           color: "#FFFFFF",
-          textShadow: "0 2px 10px #000000, 0 0 18px #000000, 0 0 4px #000000",
+          textShadow:
+            "0 2px 10px #000000, 0 0 18px #000000, 0 0 4px #000000",
         }}
       >
         {FEST_SUBTITLE}. Where culture reignites and every spark becomes a flame.
@@ -159,19 +175,23 @@ function HeroSection() {
       </div>
 
       {/* Scroll hint */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 0.4 }}
-        transition={{ delay: 2, duration: 1 }}
-        className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1"
-      >
-        <span className="font-mono text-[9px] tracking-[0.35em] uppercase" style={{ color: "rgba(255,180,0,0.5)" }}>scroll</span>
-        <motion.div
-          animate={{ y: [0, 8, 0] }}
-          transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-          style={{ width: 1, height: 32, background: "linear-gradient(180deg, rgba(255,107,0,0.5), transparent)" }}
+      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 opacity-40">
+        <span
+          className="font-mono text-[9px] tracking-[0.35em] uppercase"
+          style={{ color: "rgba(255,180,0,0.5)" }}
+        >
+          scroll
+        </span>
+        <div
+          className="animate-bounce"
+          style={{
+            width: 1,
+            height: 32,
+            background:
+              "linear-gradient(180deg, rgba(255,107,0,0.5), transparent)",
+          }}
         />
-      </motion.div>
+      </div>
     </section>
   );
 }
@@ -180,12 +200,16 @@ function HeroSection() {
 // SECTION: MAIN EVENTS (Day 0, Day 1, Day 2)
 // ─────────────────────────────────────────────────────────────────────────────
 const DAY_GRADIENTS = [
-  "linear-gradient(135deg, #1a0a00 0%, #3D1200 100%)",  // Day 0 — deep ember
-  "linear-gradient(135deg, #1a0d00 0%, #4A2000 100%)",  // Day 1 — orange
-  "linear-gradient(135deg, #1a1000 0%, #4A3000 100%)",  // Day 2 — gold
+  "linear-gradient(135deg, #1a0a00 0%, #3D1200 100%)",
+  "linear-gradient(135deg, #1a0d00 0%, #4A2000 100%)",
+  "linear-gradient(135deg, #1a1000 0%, #4A3000 100%)",
 ];
 const DAY_ACCENTS = ["#FF4500", "#FF7A00", "#FFB800"];
-const DAY_GLOWS = ["rgba(255,69,0,0.35)", "rgba(255,122,0,0.3)", "rgba(255,184,0,0.25)"];
+const DAY_GLOWS = [
+  "rgba(255,69,0,0.35)",
+  "rgba(255,122,0,0.3)",
+  "rgba(255,184,0,0.25)",
+];
 
 function EventsSection() {
   return (
@@ -217,29 +241,14 @@ function EventsSection() {
       {/* Day cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-7">
         {FESTIVAL_DAYS.map((day, i) => (
-          <motion.div
-            key={day.day}
-            initial={{ opacity: 0, y: 40 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ delay: i * 0.12, duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
-          >
+          <div key={day.day}>
             <Link href={day.href || "/events"} className="block">
               <div
-                className="group relative rounded-2xl overflow-hidden h-[440px] sm:h-[480px] md:h-[500px] flex flex-col justify-end p-6 sm:p-7 cursor-pointer"
+                className="group relative rounded-2xl overflow-hidden h-[440px] sm:h-[480px] md:h-[500px] flex flex-col justify-end p-6 sm:p-7 cursor-pointer transition-all duration-300 hover:-translate-y-1.5"
                 style={{
                   background: DAY_GRADIENTS[i],
                   border: `1px solid ${DAY_ACCENTS[i]}33`,
                   boxShadow: `0 8px 40px ${DAY_GLOWS[i]}`,
-                  transition: "transform 0.35s ease, box-shadow 0.35s ease",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "translateY(-6px)";
-                  e.currentTarget.style.boxShadow = `0 20px 60px ${DAY_GLOWS[i]}`;
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "translateY(0)";
-                  e.currentTarget.style.boxShadow = `0 8px 40px ${DAY_GLOWS[i]}`;
                 }}
               >
                 {/* Background image */}
@@ -251,7 +260,6 @@ function EventsSection() {
                       targetWidth={828}
                       className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-105"
                     />
-                    {/* Dark gradient overlay — soft in resting state so the photo shines, deepens on hover for text clarity */}
                     <div
                       aria-hidden="true"
                       className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/10 group-hover:from-black/95 group-hover:via-black/75 group-hover:to-black/25 transition-colors duration-400"
@@ -262,13 +270,23 @@ function EventsSection() {
                 {/* Animated ember inner glow */}
                 <div
                   className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                  style={{ background: `radial-gradient(ellipse 60% 40% at 50% 100%, ${DAY_ACCENTS[i]}25, transparent 70%)` }}
+                  style={{
+                    background: `radial-gradient(ellipse 60% 40% at 50% 100%, ${DAY_ACCENTS[i]}25, transparent 70%)`,
+                  }}
                 />
 
                 {/* Coal texture dots */}
                 <div className="absolute top-6 right-6 z-10 flex gap-1.5">
                   {[0, 1, 2].map((d) => (
-                    <div key={d} style={{ width: 5, height: 5, borderRadius: "50%", background: `${DAY_ACCENTS[i]}60` }} />
+                    <div
+                      key={d}
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: "50%",
+                        background: `${DAY_ACCENTS[i]}60`,
+                      }}
+                    />
                   ))}
                 </div>
 
@@ -284,7 +302,7 @@ function EventsSection() {
                 <h3
                   className="relative z-10 font-black uppercase leading-tight"
                   style={{
-                    fontFamily: "'Cinzel Decorative', serif",
+                    fontFamily: "var(--font-cinzel-decorative), 'Cinzel Decorative', serif",
                     fontSize: "clamp(1.35rem,2.8vw,1.95rem)",
                     color: "#F5F0EB",
                     textShadow: `0 0 24px ${DAY_ACCENTS[i]}50`,
@@ -298,7 +316,10 @@ function EventsSection() {
                   <div className="overflow-hidden">
                     <p
                       className="text-xs sm:text-[13px] leading-relaxed pt-2.5 pb-1 font-medium"
-                      style={{ color: "rgba(255, 250, 245, 0.92)", textShadow: "0 1px 8px rgba(0,0,0,0.8)" }}
+                      style={{
+                        color: "rgba(255, 250, 245, 0.92)",
+                        textShadow: "0 1px 8px rgba(0,0,0,0.8)",
+                      }}
                     >
                       {day.description}
                     </p>
@@ -307,9 +328,7 @@ function EventsSection() {
 
                 {/* Bottom Row: Status pill + Tag */}
                 <div className="relative z-10 mt-3.5 flex items-center justify-between gap-3">
-                  <span
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 group-hover:border-amber-400/60 group-hover:bg-amber-500 group-hover:text-zinc-950 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white backdrop-blur-sm transition-all duration-200"
-                  >
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 group-hover:border-amber-400/60 group-hover:bg-amber-500 group-hover:text-zinc-950 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white backdrop-blur-sm transition-all duration-200">
                     <span>Register Now</span>
                     <span aria-hidden="true">→</span>
                   </span>
@@ -319,7 +338,7 @@ function EventsSection() {
                 </div>
               </div>
             </Link>
-          </motion.div>
+          </div>
         ))}
       </div>
     </section>
@@ -333,7 +352,10 @@ function WorkshopsSection() {
   return (
     <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-6xl mx-auto">
       <div className="mb-8 sm:mb-10 text-center">
-        <p className="font-mono text-[10px] tracking-[0.45em] uppercase mb-2" style={{ color: "#FFB800" }}>
+        <p
+          className="font-mono text-[10px] tracking-[0.45em] uppercase mb-2"
+          style={{ color: "#FFB800" }}
+        >
           Workshops · Registrations Open
         </p>
         <h2
@@ -341,7 +363,8 @@ function WorkshopsSection() {
           style={{
             fontFamily: "var(--font-cinzel), 'Cinzel Decorative', serif",
             fontSize: "clamp(1.7rem, 4.8vw, 3.2rem)",
-            background: "linear-gradient(135deg, #FFFFFF 0%, #FFD54F 55%, #FF8C00 100%)",
+            background:
+              "linear-gradient(135deg, #FFFFFF 0%, #FFD54F 55%, #FF8C00 100%)",
             WebkitBackgroundClip: "text",
             WebkitTextFillColor: "transparent",
             backgroundClip: "text",
@@ -353,7 +376,10 @@ function WorkshopsSection() {
         </h2>
         <p
           className="text-xs sm:text-sm max-w-lg mx-auto font-semibold transition-colors duration-300 hover:text-amber-200"
-          style={{ color: "#FFFDF9", textShadow: "0 2px 14px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.95)" }}
+          style={{
+            color: "#FFFDF9",
+            textShadow: "0 2px 14px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.95)",
+          }}
         >
           Select a masterclass tile to enter its dedicated briefing, syllabus, and registration.
         </p>
@@ -361,7 +387,7 @@ function WorkshopsSection() {
 
       {/* Featured 4 workshop tiles on home page; full lineup on /workshop */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
-        {DHANAK_WORKSHOPS.slice(0, 4).map((w) => (
+        {HOME_FEATURED_WORKSHOPS.map((w) => (
           <LavaWorkshopTile key={w.id} workshop={w} />
         ))}
       </div>
@@ -379,129 +405,6 @@ function WorkshopsSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: WHAT IS DHANAK (About teaser with dynamic slideshow tile)
 // ─────────────────────────────────────────────────────────────────────────────
-const ABOUT_SLIDES = [
-  {
-    src: "/assets/about/slide-1.jpg",
-    alt: "Live vocal & pro-nite musical performance at Dhanak",
-    caption: "Live Vocals & Bands",
-    positionClass: "object-[50%_18%]",
-  },
-  {
-    src: "/assets/about/slide-2.jpg",
-    alt: "Grand couture fashion show and runway choreography",
-    caption: "Runway & Couture",
-    positionClass: "object-[50%_22%]",
-  },
-  {
-    src: "/assets/about/slide-3.jpg",
-    alt: "Theatrical arts and stage performances under concert lighting",
-    caption: "Stage & Theatre",
-    positionClass: "object-[50%_40%]",
-  },
-  {
-    src: "/assets/about/slide-4.jpg",
-    alt: "Atmospheric concert night performance with spotlights",
-    caption: "Pro-Nites & Arena",
-    positionClass: "object-top",
-  },
-  {
-    src: "/assets/about/slide-5.jpg",
-    alt: "High-voltage group dance choreography and stage competition",
-    caption: "Group Dance Championship",
-    positionClass: "object-[50%_24%]",
-  },
-  {
-    src: "/assets/about/slide-6.jpg",
-    alt: "Traditional and dramatic classical fusion dance showcase",
-    caption: "Classical & Folk Fusion",
-    positionClass: "object-[50%_28%]",
-  },
-];
-
-function AboutSlideshow() {
-  const [slideState, setSlideState] = useState(() => ({
-    current: 0,
-    mounted: [0],
-  }));
-  const [isPaused, setIsPaused] = useState(false);
-  const { current, mounted } = slideState;
-
-  useEffect(() => {
-    if (isPaused) return;
-    const timer = setInterval(() => {
-      setSlideState((prev) => {
-        const nextCurrent = (prev.current + 1) % ABOUT_SLIDES.length;
-        const preloadNext = (nextCurrent + 1) % ABOUT_SLIDES.length;
-        const mountedSet = new Set(prev.mounted);
-        mountedSet.add(nextCurrent);
-        mountedSet.add(preloadNext);
-        return {
-          current: nextCurrent,
-          mounted: Array.from(mountedSet),
-        };
-      });
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [isPaused]);
-
-  return (
-    <div
-      className="relative overflow-hidden rounded-xl border border-white/15 bg-[#090807] aspect-[4/3] sm:aspect-[16/11] lg:aspect-auto lg:h-full lg:min-h-[360px]"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-    >
-      {ABOUT_SLIDES.map((slide, idx) =>
-        mounted.includes(idx) ? (
-          <div
-            key={slide.src}
-            className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-              idx === current ? "opacity-100" : "opacity-0 pointer-events-none"
-            }`}
-          >
-            <ChunkyImage
-              src={slide.src}
-              alt={slide.alt}
-              loading="lazy"
-              targetWidth={828}
-              className={`w-full h-full object-cover ${slide.positionClass || "object-top"}`}
-            />
-          </div>
-        ) : null
-      )}
-
-      {/* Subtle top/bottom vignette for caption legibility */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent"
-      />
-
-      {/* Restrained editorial footer inside frame */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 p-4 sm:p-5">
-        <div className="min-w-0">
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-amber-300/80">
-            {String(current + 1).padStart(2, "0")} / {String(ABOUT_SLIDES.length).padStart(2, "0")} · Campus Archive
-          </p>
-          <p className="mt-0.5 truncate text-xs sm:text-sm font-medium text-white">
-            {ABOUT_SLIDES[current].caption}
-          </p>
-        </div>
-
-        {/* Clean thin progress rule bars (natural auto-advance) */}
-        <div className="grid grid-cols-6 gap-1.5" aria-hidden="true">
-          {ABOUT_SLIDES.map((slide, idx) => (
-            <span
-              key={slide.src}
-              className={`block h-[2px] w-full rounded-full transition-colors duration-300 ${
-                idx === current ? "bg-amber-400" : "bg-white/20"
-              }`}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function AboutSection() {
   return (
     <section
@@ -511,24 +414,12 @@ function AboutSection() {
       <div className="mx-auto max-w-6xl">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
           {/* Clean Photographic Archive Frame (Left) */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-            className="lg:col-span-6"
-          >
+          <div className="lg:col-span-6">
             <AboutSlideshow />
-          </motion.div>
+          </div>
 
-          {/* Editorial Copy & Key Metrics Tile (Right — compact height matched to slideshow) */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1], delay: 0.08 }}
-            className="lg:col-span-6 rounded-xl border border-white/12 bg-[#0a0908]/95 p-5 sm:p-6 shadow-[0_16px_48px_rgba(0,0,0,0.88)] flex flex-col justify-between gap-4 text-left"
-          >
+          {/* Editorial Copy & Key Metrics Tile (Right) */}
+          <div className="lg:col-span-6 rounded-xl border border-white/12 bg-[#0a0908]/95 p-5 sm:p-6 shadow-[0_16px_48px_rgba(0,0,0,0.88)] flex flex-col justify-between gap-4 text-left">
             <div className="space-y-3">
               <div className="flex items-center gap-3">
                 <span className="h-[1px] w-7 bg-amber-400/70" aria-hidden="true" />
@@ -549,12 +440,12 @@ function AboutSection() {
               </h2>
 
               <p className="text-xs sm:text-sm leading-relaxed text-neutral-300">
-                Hosted at the Indian Institute of Space Science and Technology in Valiamala, Thiruvananthapuram, Dhanak brings together college musicians, dancers, theatre ensembles, and artists for four days of competitions, pro-shows, and workshops — celebrating its 2027 edition, <span className="text-white/95">Ember from Ashes</span>.
+                Hosted at the Indian Institute of Space Science and Technology in Valiamala, Thiruvananthapuram, Dhanak brings together college musicians, dancers, theatre ensembles, and artists for four days of competitions, pro-shows, and workshops — celebrating its 2027 edition,{" "}
+                <span className="text-white/95">Ember from Ashes</span>.
               </p>
             </div>
 
             <div className="space-y-4">
-              {/* Clean architectural metric rule */}
               <div className="grid grid-cols-3 gap-4 border-y border-white/10 py-3">
                 <div>
                   <p
@@ -608,7 +499,7 @@ function AboutSection() {
                 </Link>
               </div>
             </div>
-          </motion.div>
+          </div>
         </div>
       </div>
     </section>
@@ -618,18 +509,7 @@ function AboutSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: FEATURED EVENTS ON HOME PAGE (Solo Singing, Anime Quiz, Painting, Solo Dance)
 // ─────────────────────────────────────────────────────────────────────────────
-const HOME_FEATURED_EVENT_IDS = [
-  "solo-singing",
-  "anime-quiz",
-  "painting",
-  "solo-dance",
-];
-
 function SideEventsSection() {
-  const featuredEvents = HOME_FEATURED_EVENT_IDS.map((id) =>
-    DHANAK_EVENTS.find((e) => e.id === id)
-  ).filter(Boolean);
-
   return (
     <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-6xl mx-auto">
       <div className="mb-8 sm:mb-10 text-center">
@@ -641,7 +521,10 @@ function SideEventsSection() {
         </h2>
         <p
           className="text-xs sm:text-sm max-w-lg mx-auto font-semibold"
-          style={{ color: "#FFFDF9", textShadow: "0 2px 14px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.95)" }}
+          style={{
+            color: "#FFFDF9",
+            textShadow: "0 2px 14px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.95)",
+          }}
         >
           Hover over a card for a quick preview, or click View to register.
         </p>
@@ -649,7 +532,7 @@ function SideEventsSection() {
 
       {/* Featured 4 event tiles on home page; full 27-event lineup on /events */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
-        {featuredEvents.map((ev) => (
+        {HOME_FEATURED_EVENTS.map((ev) => (
           <LavaWorkshopTile key={ev.id} workshop={ev} href={`/events/${ev.id}`} />
         ))}
       </div>
@@ -665,7 +548,7 @@ function SideEventsSection() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECTION: ABOUT IIST (INSTITUTION: THE NEXUS — from Conscientia + iist.ac.in)
+// SECTION: ABOUT IIST
 // ─────────────────────────────────────────────────────────────────────────────
 function AboutIISTSection() {
   return (
@@ -675,13 +558,7 @@ function AboutIISTSection() {
       style={{ background: "rgba(8, 6, 4, 0.92)" }}
     >
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-16 lg:gap-24 items-center">
-        <motion.div
-          initial={{ opacity: 0, x: -50 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true, margin: "-80px" }}
-          transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
-          className="flex-1 space-y-10"
-        >
+        <div className="flex-1 space-y-10">
           <div className="space-y-5">
             <div className="flex items-center gap-4">
               <Image
@@ -750,15 +627,9 @@ function AboutIISTSection() {
               <span aria-hidden="true">↗</span>
             </a>
           </div>
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, scale: 0.92 }}
-          whileInView={{ opacity: 1, scale: 1 }}
-          viewport={{ once: true, margin: "-80px" }}
-          transition={{ duration: 0.7 }}
-          className="flex-1 w-full max-w-lg aspect-[4/5] relative border border-orange-500/20 group overflow-hidden rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.7)]"
-        >
+        <div className="flex-1 w-full max-w-lg aspect-[4/5] relative border border-orange-500/20 group overflow-hidden rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.7)]">
           <ChunkyImage
             src="/assets/iist.png"
             alt="IIST Valiamala Campus"
@@ -784,22 +655,21 @@ function AboutIISTSection() {
               iist.ac.in ↗
             </a>
           </div>
-        </motion.div>
+        </div>
       </div>
     </section>
   );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MAIN PAGE
+// MAIN PAGE (Server Component — keeps full event/workshop data & Framer Motion
+// completely off the homepage client bundle!)
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DhanakHomePage() {
-  const { scrollYProgress } = useScroll();
-
   return (
     <div className="relative" style={{ background: "#0C0A09" }}>
       {/* Scroll-reactive fire background */}
-      <ScrollFireBg progress={scrollYProgress} />
+      <ScrollFireBg />
 
       <HeroSection />
       <EventsSection />
@@ -807,7 +677,7 @@ export default function DhanakHomePage() {
       <AboutSection />
       <SideEventsSection />
       <AboutIISTSection />
-      <CertificateNotification />
+      <DeferredCertificateNotification />
     </div>
   );
 }

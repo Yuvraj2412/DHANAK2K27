@@ -1,8 +1,12 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
-import { CHECKOUT_STORAGE_KEYS } from '@/lib/checkout';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import {
+  getSupabaseClient,
+  hasPotentialSupabaseSession,
+  isSupabaseConfigured,
+} from '@/lib/supabaseLazy';
+import { CHECKOUT_STORAGE_KEYS } from '@/lib/checkoutKeys';
 import { generateUniqueCode } from '@/lib/uniqueCode';
 
 const AuthContext = createContext({
@@ -37,10 +41,11 @@ function isVerifiedUser(u) {
   return Boolean(u.email_confirmed_at || u.confirmed_at);
 }
 
-async function ensureClientProfileRow(sessionUser) {
+async function ensureClientProfileRow(sessionUser, existingClient = null) {
   if (!sessionUser?.id || !sessionUser?.email || !isSupabaseConfigured()) return;
   if (String(sessionUser.id).startsWith('dhanak_')) return;
   try {
+    const supabase = existingClient || (await getSupabaseClient());
     const { data: existing } = await supabase
       .from('profiles')
       .select('user_id')
@@ -70,9 +75,38 @@ async function ensureClientProfileRow(sessionUser) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const authSubRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  const ensureAuthListener = useCallback((supabase) => {
+    if (authSubRef.current || !supabase) return;
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mountedRef.current) return;
+      if (session?.user && isVerifiedUser(session.user)) {
+        setUser(session.user);
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem('dhanak_auth_user', JSON.stringify(session.user));
+        }
+        ensureClientProfileRow(session.user, supabase);
+        setLoading(false);
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        setUser(null);
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem('dhanak_auth_user');
+          window.localStorage.removeItem('dhanak_profile_data');
+        }
+      }
+      setLoading(false);
+    });
+    authSubRef.current = sub?.subscription || null;
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     let active = true;
+    let bootstrapped = false;
 
     // Only hydrate synchronously from localStorage when Supabase is NOT configured
     // or for local-only dev/mobile sessions. Real Supabase sessions are validated
@@ -87,6 +121,7 @@ export function AuthProvider({ children }) {
             Boolean(parsed?.user_metadata?.phone_verified);
           if (parsed && isVerifiedUser(parsed)) {
             if (!isSupabaseConfigured() || isLocalOnly) {
+              // eslint-disable-next-line react-hooks/set-state-in-effect
               setUser(parsed);
               setLoading(false);
             }
@@ -104,125 +139,135 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return () => {
         active = false;
+        mountedRef.current = false;
       };
     }
 
-    // Handle email confirmation callback params (?token_hash=...&type=... or ?code=...)
-    const handleUrlConfirmation = async () => {
-      if (typeof window === 'undefined') return;
+    const bootstrapSupabase = async () => {
+      if (bootstrapped) return;
+      bootstrapped = true;
       try {
-        const params = new URLSearchParams(window.location.search);
-        const tokenHash = params.get('token_hash');
-        const type = params.get('type') || 'signup';
-        const code = params.get('code');
+        const supabase = await getSupabaseClient();
+        if (!active) return;
 
-        if (tokenHash) {
-          const { data } = await supabase.auth.verifyOtp({
-            token_hash: tokenHash,
-            type,
-          });
-          if (active && data?.session?.user && isVerifiedUser(data.session.user)) {
-            setUser(data.session.user);
-            window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
-            await ensureClientProfileRow(data.session.user);
-          }
-        } else if (code) {
-          const { data } = await supabase.auth.exchangeCodeForSession(code);
-          if (active && data?.session?.user && isVerifiedUser(data.session.user)) {
-            setUser(data.session.user);
-            window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
-            await ensureClientProfileRow(data.session.user);
-          }
-        }
-      } catch (err) {
-        console.warn('[AuthContext] URL confirmation check:', err?.message);
-      }
-    };
+        ensureAuthListener(supabase);
 
-    handleUrlConfirmation().finally(() => {
-      supabase.auth
-        .getSession()
-        .then(async ({ data }) => {
-          if (!active) return;
-          if (data?.session?.user && isVerifiedUser(data.session.user)) {
-            setUser(data.session.user);
-            if (typeof window !== 'undefined') {
-              window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
+        // Handle email confirmation callback params (?token_hash=...&type=... or ?code=...)
+        const handleUrlConfirmation = async () => {
+          if (typeof window === 'undefined') return;
+          try {
+            const params = new URLSearchParams(window.location.search);
+            const tokenHash = params.get('token_hash');
+            const type = params.get('type') || 'signup';
+            const code = params.get('code');
+
+            if (tokenHash) {
+              const { data } = await supabase.auth.verifyOtp({
+                token_hash: tokenHash,
+                type,
+              });
+              if (active && data?.session?.user && isVerifiedUser(data.session.user)) {
+                setUser(data.session.user);
+                window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
+                await ensureClientProfileRow(data.session.user, supabase);
+              }
+            } else if (code) {
+              const { data } = await supabase.auth.exchangeCodeForSession(code);
+              if (active && data?.session?.user && isVerifiedUser(data.session.user)) {
+                setUser(data.session.user);
+                window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
+                await ensureClientProfileRow(data.session.user, supabase);
+              }
             }
-            await ensureClientProfileRow(data.session.user);
-            setLoading(false);
+          } catch (err) {
+            console.warn('[AuthContext] URL confirmation check:', err?.message);
+          }
+        };
+
+        await handleUrlConfirmation();
+        if (!active) return;
+
+        const { data } = await supabase.auth.getSession();
+        if (!active) return;
+        if (data?.session?.user && isVerifiedUser(data.session.user)) {
+          setUser(data.session.user);
+          if (typeof window !== 'undefined') {
+            window.localStorage.setItem('dhanak_auth_user', JSON.stringify(data.session.user));
+          }
+          await ensureClientProfileRow(data.session.user, supabase);
+          if (active) setLoading(false);
+          return;
+        }
+        try {
+          const { data: userData } = await supabase.auth.getUser();
+          if (!active) return;
+          if (userData?.user && isVerifiedUser(userData.user)) {
+            setUser(userData.user);
+            if (typeof window !== 'undefined') {
+              window.localStorage.setItem('dhanak_auth_user', JSON.stringify(userData.user));
+            }
+            await ensureClientProfileRow(userData.user, supabase);
             return;
           }
-          try {
-            const { data: userData } = await supabase.auth.getUser();
-            if (!active) return;
-            if (userData?.user && isVerifiedUser(userData.user)) {
-              setUser(userData.user);
-              if (typeof window !== 'undefined') {
-                window.localStorage.setItem('dhanak_auth_user', JSON.stringify(userData.user));
-              }
-              await ensureClientProfileRow(userData.user);
-              return;
-            }
-            // No active Supabase session exists. Clear any orphaned non-dev cached user
-            // so the browser cannot remain in a broken unauthenticated local-only state.
-            if (typeof window !== 'undefined') {
-              const rawCached = window.localStorage.getItem('dhanak_auth_user');
-              if (rawCached) {
-                try {
-                  const parsedCached = JSON.parse(rawCached);
-                  const isLocalOnly =
-                    String(parsedCached?.id || '').startsWith('dhanak_user_') ||
-                    Boolean(parsedCached?.user_metadata?.phone_verified);
-                  if (!isLocalOnly) {
-                    window.localStorage.removeItem('dhanak_auth_user');
-                    window.localStorage.removeItem('dhanak_profile_data');
-                    setUser(null);
-                  }
-                } catch {
+          // No active Supabase session exists. Clear any orphaned non-dev cached user
+          // so the browser cannot remain in a broken unauthenticated local-only state.
+          if (typeof window !== 'undefined') {
+            const rawCached = window.localStorage.getItem('dhanak_auth_user');
+            if (rawCached) {
+              try {
+                const parsedCached = JSON.parse(rawCached);
+                const isLocalOnly =
+                  String(parsedCached?.id || '').startsWith('dhanak_user_') ||
+                  Boolean(parsedCached?.user_metadata?.phone_verified);
+                if (!isLocalOnly) {
                   window.localStorage.removeItem('dhanak_auth_user');
                   window.localStorage.removeItem('dhanak_profile_data');
                   setUser(null);
                 }
+              } catch {
+                window.localStorage.removeItem('dhanak_auth_user');
+                window.localStorage.removeItem('dhanak_profile_data');
+                setUser(null);
               }
             }
-          } catch {
-            // Offline or transient failure
-          } finally {
-            if (active) setLoading(false);
           }
-        })
-        .catch(() => {
+        } catch {
+          // Offline or transient failure
+        } finally {
           if (active) setLoading(false);
-        });
-    });
+        }
+      } catch {
+        if (active) setLoading(false);
+      }
+    };
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return;
-      if (session?.user && isVerifiedUser(session.user)) {
-        setUser(session.user);
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem('dhanak_auth_user', JSON.stringify(session.user));
-        }
-        ensureClientProfileRow(session.user);
-        setLoading(false);
-        return;
+    const onStorage = (e) => {
+      if (e.key === 'dhanak_auth_user' || (e.key && e.key.startsWith('sb-'))) {
+        bootstrapSupabase();
       }
-      if (event === 'SIGNED_OUT') {
-        setUser(null);
-        if (typeof window !== 'undefined') {
-          window.localStorage.removeItem('dhanak_auth_user');
-          window.localStorage.removeItem('dhanak_profile_data');
-        }
-      }
+    };
+
+    if (hasPotentialSupabaseSession()) {
+      bootstrapSupabase();
+    } else {
+      // Anonymous visitor with no persisted Supabase token or auth callback URL:
+      // skip loading @supabase/supabase-js (~55 KiB gz) on initial render.
       setLoading(false);
-    });
+      if (typeof window !== 'undefined') {
+        window.addEventListener('storage', onStorage);
+      }
+    }
 
     return () => {
       active = false;
-      sub?.subscription?.unsubscribe();
+      mountedRef.current = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', onStorage);
+      }
+      authSubRef.current?.unsubscribe?.();
+      authSubRef.current = null;
     };
-  }, []);
+  }, [ensureAuthListener]);
 
   /**
    * Persist Supabase JWT session BEFORE updating React `user` state so
@@ -238,6 +283,8 @@ export function AuthProvider({ children }) {
       !String(session.access_token).startsWith('dhanak_token_')
     ) {
       try {
+        const supabase = await getSupabaseClient();
+        ensureAuthListener(supabase);
         const { data: setData, error: setErr } = await supabase.auth.setSession({
           access_token: session.access_token,
           refresh_token: session.refresh_token,
@@ -267,7 +314,7 @@ export function AuthProvider({ children }) {
 
     setUser(resolvedUser);
     return resolvedUser;
-  }, []);
+  }, [ensureAuthListener]);
 
   const devLogin = useCallback(async (customEmail) => {
     const email = (customEmail || 'dhanak2026@iist.ac.in').toLowerCase();
@@ -469,6 +516,8 @@ export function AuthProvider({ children }) {
 
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
       const redirectTo = `${origin}/login?redirect=${encodeURIComponent(redirectPath)}`;
+      const supabase = await getSupabaseClient();
+      ensureAuthListener(supabase);
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -485,11 +534,12 @@ export function AuthProvider({ children }) {
     } catch (err) {
       return { error: err.message || 'Google Sign-In failed.' };
     }
-  }, []);
+  }, [ensureAuthListener]);
 
   const signOut = useCallback(async () => {
     try {
       if (isSupabaseConfigured()) {
+        const supabase = await getSupabaseClient();
         await supabase.auth.signOut();
       }
     } catch {

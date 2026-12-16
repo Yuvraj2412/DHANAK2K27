@@ -29,7 +29,14 @@ const nextConfig = {
   // (Strict Mode's double-invoke is dev-only regardless of this flag).
   reactStrictMode: false,
   experimental: {
+    inlineCss: true,
     optimizePackageImports: ['lucide-react', 'framer-motion'],
+  },
+  turbopack: {
+    resolveAlias: {
+      '../build/polyfills/polyfill-module': './src/lib/emptyPolyfill.js',
+      'next/dist/build/polyfills/polyfill-module': './src/lib/emptyPolyfill.js',
+    },
   },
   images: {
     formats: ['image/avif', 'image/webp'],

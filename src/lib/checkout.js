@@ -2,21 +2,11 @@
 // (`https://api.tiqr.events`) while preserving Dhanak 2027's cart review,
 // workshop combo ticket mapping, and pre-payment team roster support.
 
+import { CHECKOUT_STORAGE_KEYS } from './checkoutKeys';
 import { getTicketMap } from './ticketStore';
 import { calculateCartPricing } from './workshopCombos';
 
-// Single-use keys written during checkout and consumed once by /payment-success
-// so stale ticket data never remains in localStorage after completion.
-export const CHECKOUT_STORAGE_KEYS = [
-  'registration_email',
-  'selected_workshops',
-  'selected_workshops_meta',
-  'registration_details',
-  'dhanak_draft_teams',
-  'tiqr_booking_uid',
-  'tiqr_booking_created_at',
-  'tiqr_booking_payment_url',
-];
+export { CHECKOUT_STORAGE_KEYS };
 
 export const PAYMENT_WINDOW_MS = 5 * 60 * 1000;
 

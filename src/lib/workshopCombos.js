@@ -1,9 +1,7 @@
-import { DHANAK_WORKSHOPS } from './dhanakWorkshops';
+import { WORKSHOP_PRICE_MAP } from './workshopPrices';
 import { parsePriceLabel } from './parsePriceLabel';
 
-const WORKSHOP_BY_ID = Object.fromEntries(
-  DHANAK_WORKSHOPS.map((w) => [w.id, w])
-);
+const WORKSHOP_BY_ID = WORKSHOP_PRICE_MAP;
 
 /**
  * Official Dhanak 2027 Workshop Combos (auto-applied in Cart & TiQR Checkout).

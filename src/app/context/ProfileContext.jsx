@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useCallback, useEffect, useState } from 'react';
-import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseLazy';
 import { useAuth } from './AuthContext';
 
 const ProfileContext = createContext({
@@ -106,6 +106,7 @@ export function ProfileProvider({ children }) {
     }
 
     try {
+      const supabase = await getSupabaseClient();
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
 
@@ -155,6 +156,7 @@ export function ProfileProvider({ children }) {
   }, [user]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
   }, [refresh]);
 
@@ -179,6 +181,7 @@ export function ProfileProvider({ children }) {
       }
 
       try {
+        const supabase = await getSupabaseClient();
         const { data: sessionData } = await supabase.auth.getSession();
         const accessToken = sessionData?.session?.access_token;
 
