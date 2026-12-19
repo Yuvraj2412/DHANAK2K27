@@ -29,6 +29,7 @@ export const SOCIAL_LINKS = {
   instagram: 'https://www.instagram.com/dhanak.iist?exln=YTFpbmd0a3MxcWF2',
   linkedin:  'https://www.linkedin.com/in/dhanak-iist-b2ba83bb?utm_source=share_via&utm_content=profile&utm_medium=member_android',
   youtube:   'https://youtube.com/@dhanakiist?si=GP4HH6EEQnmvVLbO',
+  twitter:   'https://x.com/dhanakiist',
 };
 
 /** Contact */

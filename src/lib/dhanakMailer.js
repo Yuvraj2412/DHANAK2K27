@@ -101,7 +101,8 @@ function buildDhanakEmailContent({
     'Follow DHANAK 2027:',
     `Instagram: ${SOCIAL_LINKS.instagram}`,
     `LinkedIn: ${SOCIAL_LINKS.linkedin}`,
-    `YouTube: ${SOCIAL_LINKS.youtube}`
+    `YouTube: ${SOCIAL_LINKS.youtube}`,
+    `X (Twitter): ${SOCIAL_LINKS.twitter}`
   );
 
   const html = `<!doctype html>
@@ -167,6 +168,8 @@ function buildDhanakEmailContent({
         <a href="${escapeHtml(SOCIAL_LINKS.linkedin)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;text-decoration:none;">LinkedIn</a>
         &nbsp;&middot;&nbsp;
         <a href="${escapeHtml(SOCIAL_LINKS.youtube)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;text-decoration:none;">YouTube</a>
+        &nbsp;&middot;&nbsp;
+        <a href="${escapeHtml(SOCIAL_LINKS.twitter)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;text-decoration:none;">X (Twitter)</a>
       </p>
     </div>
   </body>

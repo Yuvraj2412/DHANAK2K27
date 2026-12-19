@@ -20,7 +20,7 @@ const AuthContext = createContext({
   authenticateWithGoogle: async () => ({ error: 'not_ready' }),
   signInWithGoogleOAuth: async () => ({ error: 'not_ready' }),
   devLogin: async () => ({ user: null }),
-  signOut: async () => {},
+  signOut: async () => { },
 });
 
 function isVerifiedUser(u) {

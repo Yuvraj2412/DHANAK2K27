@@ -186,7 +186,7 @@ export default function ContactPage() {
             <span className="h-px flex-1 max-w-6 bg-gradient-to-r from-orange-500 to-amber-500/50" />
             Official Social Media
           </h3>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 label: 'Instagram',
@@ -205,6 +205,12 @@ export default function ContactPage() {
                 handle: '@dhanakiist',
                 href: SOCIAL_LINKS.youtube,
                 icon: '/icons/youtube.svg',
+              },
+              {
+                label: 'X (Twitter)',
+                handle: '@dhanakiist',
+                href: SOCIAL_LINKS.twitter,
+                icon: '/icons/x.svg',
               },
             ].map((social) => (
               <a

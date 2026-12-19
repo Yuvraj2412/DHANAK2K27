@@ -7,7 +7,6 @@ import { SOCIAL_LINKS, FEST_YEAR } from '@/lib/festConfig';
 const footerLinks = [
   { label: 'Home', href: '/' },
   { label: 'About', href: '/about' },
-  { label: 'Pronites', href: '/pronites' },
   { label: 'Events', href: '/events' },
   { label: 'Workshops', href: '/workshop' },
   { label: 'Merch', href: '/merch' },
@@ -38,6 +37,11 @@ const officialSocials = [
     label: 'YouTube',
     href: SOCIAL_LINKS.youtube,
     icon: '/icons/youtube.svg',
+  },
+  {
+    label: 'Twitter',
+    href: SOCIAL_LINKS.twitter,
+    icon: '/icons/x.svg',
   },
 ];
 
@@ -78,7 +82,7 @@ export default function Footer() {
                 Workshops, cultural competitions, and flagship pro-shows at the Indian Institute of Space Science and Technology.
               </p>
               {/* Official Dhanak Social Links */}
-              <div className="pt-2 flex flex-wrap sm:flex-nowrap items-center justify-center sm:justify-start gap-2.5">
+              <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
                 {officialSocials.map((social) => (
                   <a
                     key={social.label}

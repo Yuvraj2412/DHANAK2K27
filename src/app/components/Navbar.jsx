@@ -21,6 +21,8 @@ function MusicDisc({
   onPointerCancel,
   onClick,
 }) {
+  const isActive = playing && !muted;
+
   return (
     <button
       type="button"
@@ -29,38 +31,130 @@ function MusicDisc({
       onPointerUp={onPointerUp}
       onPointerLeave={onPointerLeave}
       onPointerCancel={onPointerCancel}
-      title="Tap to play/pause background music"
-      aria-label={playing && !muted ? "Pause background music" : "Play background music"}
-      className="relative flex items-center justify-center transition-all duration-300 hover:scale-110"
-      style={{ width: 32, height: 32 }}
+      title={isActive ? "Pause background radio" : "Play background radio"}
+      aria-label={isActive ? "Pause background music" : "Play background music"}
+      className="relative flex items-center justify-center transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
+      style={{
+        width: 36,
+        height: 32,
+        filter: isActive ? "drop-shadow(0 0 8px rgba(255,107,0,0.55))" : "none",
+      }}
     >
-      <div
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: "50%",
-          background: "radial-gradient(circle at 35% 35%, #3D2A1A, #0C0A09)",
-          border: "1.5px solid rgba(255,107,0,0.4)",
-          boxShadow:
-            playing && !muted
-              ? "0 0 12px rgba(255,107,0,0.5), inset 0 0 6px rgba(255,69,0,0.3)"
-              : "none",
-          animation: playing && !muted ? "vinylSpin 2.4s linear infinite" : "none",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
+      <svg
+        width="32"
+        height="28"
+        viewBox="0 0 32 28"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
-        <div
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            background: muted ? "#555" : "#FF6B00",
-            boxShadow: muted ? "none" : "0 0 6px #FF6B00",
-          }}
+        <defs>
+          <linearGradient id="radioBodyGrad" x1="2" y1="8" x2="30" y2="26" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#3B2618" />
+            <stop offset="100%" stopColor="#0C0A09" />
+          </linearGradient>
+        </defs>
+
+        {/* Telescopic antenna */}
+        <line
+          x1="7"
+          y1="9"
+          x2="21"
+          y2="2.5"
+          stroke={isActive ? "#FFAE19" : "rgba(255,107,0,0.55)"}
+          strokeWidth="1.6"
+          strokeLinecap="round"
         />
-      </div>
+        <circle
+          cx="21.5"
+          cy="2.3"
+          r="1.4"
+          fill={isActive ? "#FFB800" : "#6B5B50"}
+        />
+
+        {/* Subtle animated broadcast waves when playing */}
+        {isActive && (
+          <>
+            <path
+              d="M24.2 1.8 C25.6 2.8, 25.8 4.4, 24.8 5.6"
+              stroke="#FF8C00"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              style={{ animation: "radioWave 1.4s ease-in-out infinite" }}
+            />
+            <path
+              d="M26.5 1.2 C28.6 2.7, 28.8 5.1, 27.3 6.9"
+              stroke="#FF6B00"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+              style={{ animation: "radioWave 1.4s ease-in-out 0.35s infinite" }}
+            />
+          </>
+        )}
+
+        {/* Radio chassis */}
+        <rect
+          x="2"
+          y="9"
+          width="28"
+          height="17"
+          rx="3.5"
+          fill="url(#radioBodyGrad)"
+          stroke={isActive ? "rgba(255,150,40,0.85)" : "rgba(255,107,0,0.45)"}
+          strokeWidth="1.4"
+        />
+
+        {/* Top tuning scale strip */}
+        <rect
+          x="5"
+          y="12"
+          width="14"
+          height="3"
+          rx="1"
+          fill="#0C0A09"
+          stroke={isActive ? "rgba(255,174,25,0.55)" : "rgba(255,255,255,0.16)"}
+          strokeWidth="0.8"
+        />
+        <line
+          x1={isActive ? "13.5" : "9"}
+          y1="12.3"
+          x2={isActive ? "13.5" : "9"}
+          y2="14.7"
+          stroke={isActive ? "#FF6B00" : "#888"}
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
+
+        {/* Speaker grille slats */}
+        <line x1="5.5" y1="18" x2="18.5" y2="18" stroke={isActive ? "rgba(255,174,25,0.75)" : "rgba(255,255,255,0.28)"} strokeWidth="1.2" strokeLinecap="round" />
+        <line x1="5.5" y1="20.5" x2="18.5" y2="20.5" stroke={isActive ? "rgba(255,130,30,0.65)" : "rgba(255,255,255,0.22)"} strokeWidth="1.2" strokeLinecap="round" />
+        <line x1="5.5" y1="23" x2="18.5" y2="23" stroke={isActive ? "rgba(255,107,0,0.55)" : "rgba(255,255,255,0.18)"} strokeWidth="1.2" strokeLinecap="round" />
+
+        {/* Power LED + Rotary tuning knob */}
+        <circle
+          cx="24.5"
+          cy="13.5"
+          r="1.3"
+          fill={isActive ? "#FF6B00" : "#555"}
+        />
+        <circle
+          cx="24.5"
+          cy="20.2"
+          r="3.1"
+          fill="#16110E"
+          stroke={isActive ? "#FFAE19" : "rgba(255,107,0,0.4)"}
+          strokeWidth="1.2"
+        />
+        <line
+          x1="24.5"
+          y1="20.2"
+          x2={isActive ? "26.3" : "24.5"}
+          y2={isActive ? "18.6" : "18"}
+          stroke={isActive ? "#FFB800" : "#777"}
+          strokeWidth="1.1"
+          strokeLinecap="round"
+        />
+      </svg>
     </button>
   );
 }
@@ -80,6 +174,11 @@ const socialLinks = [
     label: "YouTube",
     href: SOCIAL_LINKS.youtube,
     icon: "/icons/youtube.svg",
+  },
+  {
+    label: "Twitter",
+    href: SOCIAL_LINKS.twitter,
+    icon: "/icons/x.svg",
   },
 ];
 
@@ -144,7 +243,10 @@ export default function Nav() {
   return (
     <>
       <style>{`
-        @keyframes vinylSpin { to { transform: rotate(360deg); } }
+        @keyframes radioWave {
+          0%, 100% { opacity: 0.25; }
+          50% { opacity: 1; }
+        }
       `}</style>
 
       {/* ── FLOATING NAVBAR ── */}
