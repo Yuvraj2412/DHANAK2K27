@@ -11,7 +11,7 @@ import {
 } from "@/lib/festConfig";
 import { DHANAK_WORKSHOPS } from "@/lib/dhanakWorkshops";
 import { DHANAK_EVENTS } from "@/lib/dhanakEvents";
-import LavaWorkshopTile from "./components/LavaWorkshopTile";
+import TileWheel3D from "./components/TileWheel3D";
 import Dhanak3DTitle from "./components/Dhanak3DTitle";
 import ChunkyImage from "./components/ChunkyImage";
 import {
@@ -20,7 +20,7 @@ import {
   DeferredCertificateNotification,
 } from "./HomeClient";
 
-// Pick only the lightweight card fields on the server so ~92 KB of full event
+// Pick only the lightweight card fields on the server so full event
 // rulebooks & workshop syllabi are never shipped in the homepage JS bundle.
 function toTileCard(item) {
   return {
@@ -28,26 +28,18 @@ function toTileCard(item) {
     title: item.title,
     subtitle: item.subtitle,
     type: item.type,
+    level: item.level || null,
     section: item.section,
     image: item.image,
     eventDate: item.eventDate,
+    price: item.price || null,
+    prizePool: item.prizePool || null,
   };
 }
 
-const HOME_FEATURED_WORKSHOPS = DHANAK_WORKSHOPS.slice(0, 4).map(toTileCard);
+const HOME_WORKSHOPS = DHANAK_WORKSHOPS.map(toTileCard);
 
-const HOME_FEATURED_EVENT_IDS = [
-  "solo-singing",
-  "anime-quiz",
-  "painting",
-  "solo-dance",
-];
-
-const HOME_FEATURED_EVENTS = HOME_FEATURED_EVENT_IDS.map((id) =>
-  DHANAK_EVENTS.find((e) => e.id === id)
-)
-  .filter(Boolean)
-  .map(toTileCard);
+const HOME_EVENTS = DHANAK_EVENTS.map(toTileCard);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: HERO
@@ -350,7 +342,7 @@ function EventsSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 function WorkshopsSection() {
   return (
-    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-6xl mx-auto">
+    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-7xl mx-auto">
       <div className="mb-8 sm:mb-10 text-center">
         <p
           className="font-mono text-[10px] tracking-[0.45em] uppercase mb-2"
@@ -385,12 +377,13 @@ function WorkshopsSection() {
         </p>
       </div>
 
-      {/* Featured 4 workshop tiles on home page; full lineup on /workshop */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
-        {HOME_FEATURED_WORKSHOPS.map((w) => (
-          <LavaWorkshopTile key={w.id} workshop={w} />
-        ))}
-      </div>
+      {/* 3D clockwise curved wheel featuring all Dhanak 2027 workshops */}
+      <TileWheel3D
+        items={HOME_WORKSHOPS}
+        hrefPrefix="/workshop"
+        kind="workshop"
+        ariaLabel="Dhanak 2027 Workshops 3D Wheel"
+      />
 
       <div className="mt-8 text-center">
         <Link href="/workshop" className="btn-secondary">
@@ -511,7 +504,7 @@ function AboutSection() {
 // ─────────────────────────────────────────────────────────────────────────────
 function SideEventsSection() {
   return (
-    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-6xl mx-auto">
+    <section className="relative z-10 px-4 sm:px-6 py-16 sm:py-20 max-w-7xl mx-auto">
       <div className="mb-8 sm:mb-10 text-center">
         <h2
           className="text-3xl sm:text-5xl font-black text-white tracking-tight mb-3"
@@ -526,16 +519,17 @@ function SideEventsSection() {
             textShadow: "0 2px 14px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.95)",
           }}
         >
-          Hover over a card for a quick preview, or click View to register.
+          Hover or drag the wheel to browse all events, and click View to register.
         </p>
       </div>
 
-      {/* Featured 4 event tiles on home page; full 27-event lineup on /events */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
-        {HOME_FEATURED_EVENTS.map((ev) => (
-          <LavaWorkshopTile key={ev.id} workshop={ev} href={`/events/${ev.id}`} />
-        ))}
-      </div>
+      {/* 3D clockwise curved wheel featuring all 27 Dhanak 2027 events */}
+      <TileWheel3D
+        items={HOME_EVENTS}
+        hrefPrefix="/events"
+        kind="event"
+        ariaLabel="Dhanak 2027 Events 3D Wheel"
+      />
 
       <div className="mt-8 text-center">
         <Link href="/events" className="btn-secondary">
