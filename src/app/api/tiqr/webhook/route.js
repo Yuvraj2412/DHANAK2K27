@@ -3,10 +3,12 @@ import { createServerSupabase } from '../../_supabase-server';
 import {
   getTiqrBookingByUid,
   extractTiqrBookingLines,
+  tiqrPaiseToRupees,
 } from '@/lib/tiqr';
 import { getRegistrationCnsId } from '@/lib/guestCns';
 import { findAuthUserIdByEmail } from '@/lib/registrationLookup';
 import { persistCheckoutTeams } from '@/lib/eventTeams';
+import { sendRegistrationOrderEmailOnce } from '@/lib/orderConfirmationEmail';
 
 /**
  * TiQR webhook: only upsert when booking status is confirmed on TiQR's API.
@@ -39,7 +41,7 @@ function isLineAlreadyRecorded(existingItemsPaid, uidsToCheck, internalId) {
   });
 }
 
-async function processBookingNotification(supabase, notification) {
+async function processBookingNotification(supabase, notification, req) {
   const meta = notification?.meta_data || notification?.metadata || {};
 
   const bookingUid =
@@ -179,6 +181,10 @@ async function processBookingNotification(supabase, notification) {
     existingCode: existingDetails.unique_code || parentMeta.unique_code,
   });
 
+  if (Array.isArray(existingDetails.order_emails_sent)) {
+    details.order_emails_sent = existingDetails.order_emails_sent;
+  }
+
   const { error } = await supabase.from('registrations').upsert(
     [
       {
@@ -233,6 +239,45 @@ async function processBookingNotification(supabase, notification) {
     }
   }
 
+  const bookingTotalRupees =
+    Math.round(
+      lines.reduce((sum, l) => sum + (Number(l.amountRupees) || 0), 0) * 100
+    ) / 100 ||
+    tiqrPaiseToRupees(
+      booking.payment?.payment_breakdown?.ticket_price ??
+        booking.ticket?.final_amount ??
+        booking.ticket?.amount ??
+        booking.payment?.amount ??
+        0
+    );
+
+  const fallbackEmailEntries = lines.flatMap((line) => {
+    const share =
+      line.workshopIds.length > 0
+        ? Math.round((line.amountRupees / line.workshopIds.length) * 100) / 100
+        : line.amountRupees;
+    return line.workshopIds.map((id) => ({
+      internal_id: id,
+      title: line.title || id,
+      qty: line.qty || 1,
+      amount: share,
+      dates: line.itemDates,
+    }));
+  });
+
+  await sendRegistrationOrderEmailOnce({
+    supabase,
+    req,
+    email,
+    bookingUid: parentUid,
+    bookingRef:
+      booking.participant_identification_id || booking.booking_id || parentUid,
+    participantName: details.name,
+    passCode: details.unique_code,
+    rawItems: addedEntries.length > 0 ? addedEntries : fallbackEmailEntries,
+    totalAmountRupees: bookingTotalRupees,
+  });
+
   return { saved: true, bookingUid: parentUid, email, workshopIds: allWorkshopIds };
 }
 
@@ -247,7 +292,7 @@ export async function POST(req) {
     const results = [];
     for (const notification of notifications) {
       try {
-        const result = await processBookingNotification(supabase, notification);
+        const result = await processBookingNotification(supabase, notification, req);
         results.push(result);
       } catch (err) {
         console.error('[tiqr/webhook] notification failed', err);

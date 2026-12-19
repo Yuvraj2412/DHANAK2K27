@@ -4,6 +4,7 @@ import { verifyTiqrBookingConfirmed } from '@/lib/tiqr';
 import { getRegistrationCnsId } from '@/lib/guestCns';
 import { findAuthUserIdByEmail } from '@/lib/registrationLookup';
 import { persistCheckoutTeams } from '@/lib/eventTeams';
+import { sendRegistrationOrderEmailOnce } from '@/lib/orderConfirmationEmail';
 
 function isBookingAlreadyRecorded(existingItemsPaid, uidsToCheck, itemId = null) {
   const uidSet = new Set(uidsToCheck.filter(Boolean));
@@ -285,6 +286,11 @@ export async function POST(req) {
         existingUser?.details?.unique_code || registrationDetails.unique_code,
     });
 
+    if (Array.isArray(existingUser?.details?.order_emails_sent)) {
+      registrationDetails.order_emails_sent =
+        existingUser.details.order_emails_sent;
+    }
+
     const row = {
       email,
       user_id: finalUserId,
@@ -345,6 +351,38 @@ export async function POST(req) {
         console.warn('[save-registration] event_teams sync warning:', teamErr.message);
       }
     }
+
+    const canonicalBookingUid = String(
+      booking?.uid || tiqr_booking_uid || payment_id || ''
+    ).trim();
+    const fallbackIncomingItems = incomingItems.map((item) => {
+      const qty = Number(item.qty) || 1;
+      const itemAmount =
+        item.unitPrice != null
+          ? Math.round(Number(item.unitPrice) * qty * 100) / 100
+          : perUnknownShare;
+      return {
+        internal_id: item.id,
+        id: item.id,
+        title: item.title || item.id,
+        qty,
+        amount: itemAmount,
+        dates: Array.isArray(item.dates) ? item.dates : [],
+      };
+    });
+
+    await sendRegistrationOrderEmailOnce({
+      supabase,
+      req,
+      email,
+      bookingUid: canonicalBookingUid,
+      bookingRef:
+        tiqr_participant_identification_id || order_id || canonicalBookingUid,
+      participantName: registrationDetails.name,
+      passCode: registrationDetails.unique_code,
+      rawItems: newItemsPaid.length > 0 ? newItemsPaid : fallbackIncomingItems,
+      totalAmountRupees: verifiedTotalRupees,
+    });
 
     return NextResponse.json({ success: true, data });
   } catch (err) {

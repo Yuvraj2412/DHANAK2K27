@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../_supabase-server';
 import { verifyTiqrBookingConfirmed } from '@/lib/tiqr';
+import { sendFoodfestOrderEmail } from '@/lib/orderConfirmationEmail';
 
 /**
  * Client-triggered dual-write after redirect back from TiQR, mirroring
@@ -36,11 +37,12 @@ export async function POST(req) {
       booking = verifiedBooking;
     }
 
+    const canonicalUid = booking?.uid || uid;
     const row = {
-      tiqr_booking_uid: booking?.uid || uid,
-      email: (order.email || booking?.email || '').trim().toLowerCase(),
-      name: order.name || '',
-      phone: order.phone || '',
+      tiqr_booking_uid: canonicalUid,
+      email: (order.email || order.user_email || booking?.email || '').trim().toLowerCase(),
+      name: order.name || order.user_name || '',
+      phone: order.phone || order.user_phone || '',
       user_id: order.user_id || null,
       items: Array.isArray(order.items) ? order.items : [],
       amount: order.amount ?? booking?.ticket?.amount ?? 0,
@@ -49,14 +51,55 @@ export async function POST(req) {
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase
+    const { data: existingOrder } = await supabase
       .from('foodfest_orders')
-      .upsert([row], { onConflict: 'tiqr_booking_uid' })
-      .select();
+      .select('id, payment_status')
+      .eq('tiqr_booking_uid', canonicalUid)
+      .maybeSingle();
+
+    let data;
+    let error;
+    let shouldSendEmail = false;
+
+    if (!existingOrder) {
+      const ins = await supabase.from('foodfest_orders').insert([row]).select();
+      if (ins.error?.code === '23505') {
+        const upd = await supabase
+          .from('foodfest_orders')
+          .upsert([row], { onConflict: 'tiqr_booking_uid' })
+          .select();
+        data = upd.data;
+        error = upd.error;
+      } else {
+        data = ins.data;
+        error = ins.error;
+        if (!error) shouldSendEmail = true;
+      }
+    } else {
+      shouldSendEmail = existingOrder.payment_status !== 'paid';
+      const upd = await supabase
+        .from('foodfest_orders')
+        .upsert([row], { onConflict: 'tiqr_booking_uid' })
+        .select();
+      data = upd.data;
+      error = upd.error;
+    }
 
     if (error) {
       console.error('[save-foodfest-order]', error);
       return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+
+    if (shouldSendEmail) {
+      await sendFoodfestOrderEmail({
+        supabase,
+        req,
+        email: row.email,
+        bookingUid: canonicalUid,
+        participantName: row.name,
+        rawItems: row.items,
+        totalAmountRupees: Number(row.amount) || 0,
+      });
     }
 
     return NextResponse.json({ success: true, data });

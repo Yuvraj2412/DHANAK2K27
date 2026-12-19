@@ -45,6 +45,9 @@ export function isMailerConfigured() {
   );
 }
 
+const DEFAULT_PUBLIC_SITE_URL = 'https://www.dhanakiist.org';
+const DEFAULT_ORDER_BANNER_PATH = '/assets/about-story/hero-phoenix.jpg';
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -54,38 +57,47 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-function buildDhanakEmailContent({
-  introLines,
-  codeLabel,
-  otp,
-  actionUrl,
-  actionText,
-  closingNote,
-  supportEmail,
-  siteUrl,
-}) {
-  const safeOtp = String(otp || '').trim();
-  const cleanSiteUrl = String(siteUrl || '').replace(/\/$/, '');
-  const contactUrl = cleanSiteUrl ? `${cleanSiteUrl}/contact-us` : '';
-
-  const textParts = [
-    'Dear Participant,',
-    '',
-    ...introLines,
-    '',
-  ];
-
-  if (safeOtp) {
-    textParts.push(`${codeLabel}: ${safeOtp}`, '');
+function resolvePublicBaseUrl(siteUrl) {
+  const cleaned = String(siteUrl || '').trim().replace(/\/$/, '');
+  if (!cleaned || /localhost|127\.0\.0\.1/i.test(cleaned)) {
+    return DEFAULT_PUBLIC_SITE_URL;
   }
+  return cleaned;
+}
 
-  if (actionUrl) {
-    textParts.push(`${actionText || 'Direct link'}: ${actionUrl}`, '');
+export function resolveEmailImageUrl(rawUrl, siteUrl) {
+  const publicBase = resolvePublicBaseUrl(siteUrl);
+  const cleaned = String(rawUrl || '').trim();
+  if (!cleaned) {
+    return `${publicBase}${DEFAULT_ORDER_BANNER_PATH}`;
   }
+  if (/^https?:\/\//i.test(cleaned)) {
+    if (/localhost|127\.0\.0\.1/i.test(cleaned)) {
+      try {
+        const parsed = new URL(cleaned);
+        return `${publicBase}${parsed.pathname}${parsed.search}`;
+      } catch {
+        return `${publicBase}${DEFAULT_ORDER_BANNER_PATH}`;
+      }
+    }
+    return cleaned;
+  }
+  const normalizedPath = cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+  return `${publicBase}${normalizedPath}`;
+}
 
-  textParts.push(
-    closingNote,
-    '',
+function formatInr(amount) {
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0) return 'FREE';
+  const rounded = Math.round(n * 100) / 100;
+  return `₹${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)}`;
+}
+
+function buildDhanakSignature({ supportEmail, siteUrl }) {
+  const cleanSiteUrl = String(siteUrl || '').trim().replace(/\/$/, '');
+  const contactUrl = cleanSiteUrl ? `${cleanSiteUrl}/contact-us` : `${DEFAULT_PUBLIC_SITE_URL}/contact-us`;
+
+  const textLines = [
     'Warm regards,',
     'Team DHANAK 2027',
     `${FEST_INSTITUTE} (IIST)`,
@@ -102,38 +114,10 @@ function buildDhanakEmailContent({
     `Instagram: ${SOCIAL_LINKS.instagram}`,
     `LinkedIn: ${SOCIAL_LINKS.linkedin}`,
     `YouTube: ${SOCIAL_LINKS.youtube}`,
-    `X (Twitter): ${SOCIAL_LINKS.twitter}`
-  );
+    `X (Twitter): ${SOCIAL_LINKS.twitter}`,
+  ];
 
-  const html = `<!doctype html>
-<html>
-  <body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;">
-    <div style="max-width:600px;">
-      <p style="margin:0 0 12px 0;">Dear Participant,</p>
-      ${introLines
-        .map(
-          (line) =>
-            `<p style="margin:0 0 12px 0;">${escapeHtml(line)}</p>`
-        )
-        .join('')}
-      ${
-        safeOtp
-          ? `<p style="margin:14px 0;padding:10px 14px;background-color:#f9fafb;border-left:3px solid #ea580c;font-size:15px;">
-              <strong>${escapeHtml(codeLabel)}:</strong>
-              <span style="font-family:'Courier New',Courier,monospace;font-size:18px;font-weight:700;letter-spacing:2px;color:#111827;margin-left:6px;">${escapeHtml(safeOtp)}</span>
-            </p>`
-          : ''
-      }
-      ${
-        actionUrl
-          ? `<p style="margin:0 0 12px 0;">
-              ${escapeHtml(actionText || 'Or click here to verify directly')}:
-              <a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;font-weight:600;">${escapeHtml(actionUrl)}</a>
-            </p>`
-          : ''
-      }
-      <p style="margin:0 0 18px 0;color:#4b5563;font-size:13px;">${escapeHtml(closingNote)}</p>
-
+  const html = `
       <p style="margin:0 0 16px 0;">
         Warm regards,<br />
         <strong>Team DHANAK 2027</strong><br />
@@ -170,7 +154,70 @@ function buildDhanakEmailContent({
         <a href="${escapeHtml(SOCIAL_LINKS.youtube)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;text-decoration:none;">YouTube</a>
         &nbsp;&middot;&nbsp;
         <a href="${escapeHtml(SOCIAL_LINKS.twitter)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;text-decoration:none;">X (Twitter)</a>
-      </p>
+      </p>`;
+
+  return { textLines, html };
+}
+
+function buildDhanakEmailContent({
+  introLines,
+  codeLabel,
+  otp,
+  actionUrl,
+  actionText,
+  closingNote,
+  supportEmail,
+  siteUrl,
+}) {
+  const safeOtp = String(otp || '').trim();
+  const sig = buildDhanakSignature({ supportEmail, siteUrl });
+
+  const textParts = [
+    'Dear Participant,',
+    '',
+    ...introLines,
+    '',
+  ];
+
+  if (safeOtp) {
+    textParts.push(`${codeLabel}: ${safeOtp}`, '');
+  }
+
+  if (actionUrl) {
+    textParts.push(`${actionText || 'Direct link'}: ${actionUrl}`, '');
+  }
+
+  textParts.push(closingNote, '', ...sig.textLines);
+
+  const html = `<!doctype html>
+<html>
+  <body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;">
+    <div style="max-width:600px;">
+      <p style="margin:0 0 12px 0;">Dear Participant,</p>
+      ${introLines
+        .map(
+          (line) =>
+            `<p style="margin:0 0 12px 0;">${escapeHtml(line)}</p>`
+        )
+        .join('')}
+      ${
+        safeOtp
+          ? `<p style="margin:14px 0;padding:10px 14px;background-color:#f9fafb;border-left:3px solid #ea580c;font-size:15px;">
+              <strong>${escapeHtml(codeLabel)}:</strong>
+              <span style="font-family:'Courier New',Courier,monospace;font-size:18px;font-weight:700;letter-spacing:2px;color:#111827;margin-left:6px;">${escapeHtml(safeOtp)}</span>
+            </p>`
+          : ''
+      }
+      ${
+        actionUrl
+          ? `<p style="margin:0 0 12px 0;">
+              ${escapeHtml(actionText || 'Or click here to verify directly')}:
+              <a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" style="color:#c2410c;font-weight:600;">${escapeHtml(actionUrl)}</a>
+            </p>`
+          : ''
+      }
+      <p style="margin:0 0 18px 0;color:#4b5563;font-size:13px;">${escapeHtml(closingNote)}</p>
+      ${sig.html}
     </div>
   </body>
 </html>`;
@@ -181,7 +228,7 @@ function buildDhanakEmailContent({
   };
 }
 
-async function dispatchDhanakEmail({ to, subject, emailArgs }) {
+async function sendRawDhanakMail({ to, subject, text, html }) {
   const { user, pass, host, port, fromName } = getSmtpConfig();
   if (!user || !pass) {
     throw new Error('SMTP credentials are not configured.');
@@ -194,11 +241,6 @@ async function dispatchDhanakEmail({ to, subject, emailArgs }) {
     auth: { user, pass },
   });
 
-  const { text, html } = buildDhanakEmailContent({
-    ...emailArgs,
-    supportEmail: user,
-  });
-
   await transporter.sendMail({
     from: `"${fromName}" <${user}>`,
     to,
@@ -206,6 +248,15 @@ async function dispatchDhanakEmail({ to, subject, emailArgs }) {
     text,
     html,
   });
+}
+
+async function dispatchDhanakEmail({ to, subject, emailArgs }) {
+  const { user } = getSmtpConfig();
+  const { text, html } = buildDhanakEmailContent({
+    ...emailArgs,
+    supportEmail: user,
+  });
+  await sendRawDhanakMail({ to, subject, text, html });
 }
 
 export async function sendDhanakVerificationEmail({ to, otp, verifyUrl, siteUrl }) {
@@ -254,4 +305,252 @@ export async function sendDhanakPasswordResetEmail({ to, otp, siteUrl }) {
       siteUrl,
     },
   });
+}
+
+function buildOrderConfirmationContent({
+  participantName,
+  passCode,
+  bookingUid,
+  bookingRef,
+  items = [],
+  totalAmount = 0,
+  isFoodFest = false,
+  supportEmail,
+  siteUrl,
+}) {
+  const publicBase = resolvePublicBaseUrl(siteUrl);
+  const safeName = String(participantName || '').trim() || 'Participant';
+  const safePassCode = String(passCode || '').trim();
+  const safeRef = String(bookingRef || bookingUid || '').trim();
+  const safeUid = String(bookingUid || '').trim();
+  const normalizedItems = (Array.isArray(items) ? items : []).map((item) => ({
+    title: String(item?.title || item?.id || 'Dhanak Pass').trim(),
+    subtitle: String(item?.subtitle || '').trim(),
+    imageUrl: resolveEmailImageUrl(item?.image, publicBase),
+    qty: Math.max(1, Number(item?.qty) || 1),
+    amount: Number(item?.amount ?? 0) || 0,
+    dates: Array.isArray(item?.dates) ? item.dates.filter(Boolean) : [],
+  }));
+
+  const itemsSum = Math.round(
+    normalizedItems.reduce((sum, i) => sum + i.amount, 0) * 100
+  ) / 100;
+  const authoritativeTotal =
+    Number.isFinite(Number(totalAmount)) && Number(totalAmount) >= 0
+      ? Math.round(Number(totalAmount) * 100) / 100
+      : itemsSum;
+  const discountApplied =
+    itemsSum > authoritativeTotal && itemsSum - authoritativeTotal >= 1
+      ? Math.round((itemsSum - authoritativeTotal) * 100) / 100
+      : 0;
+
+  const destinationUrl = isFoodFest
+    ? `${publicBase}/foodfest`
+    : `${publicBase}/profile`;
+  const destinationLabel = isFoodFest
+    ? 'View Your Food Fest Orders'
+    : 'View Your Passes & QR Code';
+
+  const heroBannerUrl = resolveEmailImageUrl(DEFAULT_ORDER_BANNER_PATH, publicBase);
+
+  const thanksLead = isFoodFest
+    ? 'Thank you for ordering at DHANAK 2027 Food Fest! Your payment has been confirmed — please show your order reference at the stall when collecting your items.'
+    : 'Thank you for your purchase with DHANAK 2027 — Ember from Ashes, the Annual Cultural Festival of the Indian Institute of Space Science and Technology (IIST)! Your payment is confirmed and your purchased items are listed below.';
+
+  const closingNote = isFoodFest
+    ? 'Please keep this email handy for quick pickup at the Food Fest counter.'
+    : 'Your registered passes and entry QR code are now active on your Dhanak Profile. We cannot wait to host you at IIST!';
+
+  const sig = buildDhanakSignature({ supportEmail, siteUrl: publicBase });
+
+  const textParts = [
+    `Dear ${safeName},`,
+    '',
+    thanksLead,
+    '',
+    ...(safePassCode ? [`Dhanak Pass ID: ${safePassCode}`] : []),
+    ...(safeRef ? [`Booking Reference: ${safeRef}`] : []),
+    ...(safeUid && safeUid !== safeRef ? [`Booking UID: ${safeUid}`] : []),
+    '',
+    'Your Purchases:',
+    ...normalizedItems.map((i) => {
+      const dateSuffix = i.dates.length > 0 ? ` [${i.dates.join(', ')}]` : '';
+      return `- ${i.title}${i.qty > 1 ? ` (Qty: ${i.qty})` : ''}${dateSuffix} — ${formatInr(i.amount)}`;
+    }),
+    '',
+    ...(discountApplied > 0 ? [`Combo / Discount Applied: -${formatInr(discountApplied)}`] : []),
+    `Total Paid: ${formatInr(authoritativeTotal)}`,
+    '',
+    `${destinationLabel}: ${destinationUrl}`,
+    '',
+    closingNote,
+    '',
+    ...sig.textLines,
+  ];
+
+  const itemsHtml = normalizedItems
+    .map(
+      (item) => `
+        <tr>
+          <td style="padding:0 0 10px 0;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e5e7eb;border-radius:8px;background-color:#f9fafb;border-collapse:separate;">
+              <tr>
+                <td width="76" valign="top" style="padding:10px 0 10px 10px;">
+                  <img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;background-color:#1c1917;" />
+                </td>
+                <td valign="middle" style="padding:10px 12px;">
+                  <div style="font-size:15px;font-weight:700;color:#111827;line-height:1.35;">${escapeHtml(item.title)}</div>
+                  ${
+                    item.subtitle
+                      ? `<div style="margin-top:3px;font-size:12px;color:#4b5563;line-height:1.4;">${escapeHtml(item.subtitle)}</div>`
+                      : ''
+                  }
+                  <div style="margin-top:4px;font-size:12px;color:#6b7280;">
+                    Qty: ${item.qty}${
+                      item.dates.length > 0
+                        ? ` &middot; Dates: ${escapeHtml(item.dates.join(', '))}`
+                        : ''
+                    }
+                  </div>
+                </td>
+                <td align="right" valign="middle" style="padding:10px 12px 10px 0;white-space:nowrap;font-size:15px;font-weight:700;color:#111827;">
+                  ${escapeHtml(formatInr(item.amount))}
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>`
+    )
+    .join('');
+
+  const html = `<!doctype html>
+<html>
+  <body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;background-color:#ffffff;">
+    <div style="max-width:600px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;border-radius:10px;overflow:hidden;background-color:#0c0a09;border:1px solid #292524;">
+        <tr>
+          <td style="padding:0;background-color:#0c0a09;">
+            <img src="${escapeHtml(heroBannerUrl)}" alt="DHANAK 2027 — Ember from Ashes" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;" />
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:14px 18px;border-top:2px solid #ea580c;background-color:#0c0a09;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#fb923c;margin:0 0 4px 0;">DHANAK 2027 &middot; EMBER FROM ASHES</div>
+            <div style="font-size:20px;font-weight:700;color:#ffffff;margin:0;line-height:1.25;">Thank You for Your Order!</div>
+          </td>
+        </tr>
+      </table>
+
+      <p style="margin:0 0 12px 0;">Dear ${escapeHtml(safeName)},</p>
+      <p style="margin:0 0 16px 0;">${escapeHtml(thanksLead)}</p>
+
+      ${
+        safePassCode || safeRef
+          ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background-color:#fff7ed;border-left:3px solid #ea580c;border-radius:4px;">
+              <tr>
+                <td style="padding:10px 14px;font-size:13px;color:#374151;">
+                  ${
+                    safePassCode
+                      ? `<div style="margin-bottom:4px;"><strong>Dhanak Pass ID:</strong> <span style="font-family:'Courier New',Courier,monospace;font-size:15px;font-weight:700;color:#c2410c;">${escapeHtml(safePassCode)}</span></div>`
+                      : ''
+                  }
+                  ${
+                    safeRef
+                      ? `<div><strong>Booking Reference:</strong> <span style="font-family:'Courier New',Courier,monospace;color:#111827;">${escapeHtml(safeRef)}</span></div>`
+                      : ''
+                  }
+                </td>
+              </tr>
+            </table>`
+          : ''
+      }
+
+      <p style="margin:0 0 10px 0;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#374151;">
+        Order Summary
+      </p>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 6px 0;">
+        ${itemsHtml}
+      </table>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 18px 0;border-top:2px solid #e5e7eb;padding-top:10px;">
+        ${
+          discountApplied > 0
+            ? `<tr>
+                <td style="padding:4px 0;font-size:13px;color:#4b5563;">Items Subtotal</td>
+                <td align="right" style="padding:4px 0;font-size:13px;color:#4b5563;">${escapeHtml(formatInr(itemsSum))}</td>
+              </tr>
+              <tr>
+                <td style="padding:4px 0;font-size:13px;color:#15803d;font-weight:600;">Combo / Discount Applied</td>
+                <td align="right" style="padding:4px 0;font-size:13px;color:#15803d;font-weight:600;">-${escapeHtml(formatInr(discountApplied))}</td>
+              </tr>`
+            : ''
+        }
+        <tr>
+          <td style="padding:8px 0 4px 0;font-size:16px;font-weight:700;color:#111827;">Total Paid</td>
+          <td align="right" style="padding:8px 0 4px 0;font-size:18px;font-weight:700;color:#c2410c;">${escapeHtml(formatInr(authoritativeTotal))}</td>
+        </tr>
+      </table>
+
+      <p style="margin:0 0 18px 0;">
+        <a href="${escapeHtml(destinationUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 20px;background-color:#ea580c;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;border-radius:9999px;">
+          ${escapeHtml(destinationLabel)} &rarr;
+        </a>
+      </p>
+
+      <p style="margin:0 0 18px 0;color:#4b5563;font-size:13px;">${escapeHtml(closingNote)}</p>
+      ${sig.html}
+    </div>
+  </body>
+</html>`;
+
+  return {
+    text: textParts.join('\n'),
+    html,
+  };
+}
+
+/**
+ * Sends a rich order confirmation email with the Dhanak 2027 banner image,
+ * itemized purchases + thumbnails, payment summary, and a thank-you note
+ * using the configured custom Dhanak SMTP account.
+ */
+export async function sendDhanakOrderConfirmationEmail({
+  to,
+  participantName,
+  passCode,
+  bookingUid,
+  bookingRef,
+  items = [],
+  totalAmount = 0,
+  isFoodFest = false,
+  siteUrl,
+}) {
+  const firstTitle = String(items?.[0]?.title || '').trim();
+  const extraCount = Math.max(0, (Array.isArray(items) ? items.length : 0) - 1);
+  let subject;
+  if (isFoodFest) {
+    subject = firstTitle
+      ? `Food Fest Order Confirmed: ${firstTitle}${extraCount > 0 ? ` + ${extraCount} more` : ''} — DHANAK 2027 · IIST`
+      : 'Food Fest Order Confirmed — DHANAK 2027 · IIST';
+  } else {
+    subject = firstTitle
+      ? `Order Confirmed: ${firstTitle}${extraCount > 0 ? ` + ${extraCount} more` : ''} — DHANAK 2027 · IIST`
+      : 'Order Confirmed — DHANAK 2027 · IIST';
+  }
+
+  const { user } = getSmtpConfig();
+  const { text, html } = buildOrderConfirmationContent({
+    participantName,
+    passCode,
+    bookingUid,
+    bookingRef,
+    items,
+    totalAmount,
+    isFoodFest,
+    supportEmail: user,
+    siteUrl,
+  });
+
+  await sendRawDhanakMail({ to, subject, text, html });
 }
