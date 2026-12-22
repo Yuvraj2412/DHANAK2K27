@@ -38,6 +38,8 @@ import { CartProvider } from "./context/CartContext";
 
 import { MusicProvider } from "./context/MusicContext";
 
+import { Analytics } from "@vercel/analytics/next";
+
 import "./globals.css";
 
 
@@ -353,6 +355,8 @@ export default function RootLayout({ children }) {
           </ProfileProvider>
 
         </AuthProvider>
+
+        <Analytics />
 
       </body>
 
