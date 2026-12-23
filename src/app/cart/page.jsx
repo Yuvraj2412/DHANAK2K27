@@ -175,12 +175,9 @@ export default function CartPage() {
               {pricing.normalizedItems.map((item) => {
                 const qty = item.qty || 1;
                 const unit = item.unitPrice;
-                const lineTotal = typeof unit === 'number' ? Math.round(unit * qty * 100) / 100 : null;
+                const lineTotal = typeof unit === 'number' ? unit * qty : null;
                 const isLockedDelivery =
-                  (item.key === 'delivery' &&
-                    items.some((i) => i.kind === 'merch' && i.id !== 'test-merch')) ||
-                  (item.key === 'test-delivery' &&
-                    items.some((i) => i.id === 'test-merch'));
+                  item.key === 'delivery' && items.some((i) => i.kind === 'merch');
                 return (
                   <div
                     key={item.key}

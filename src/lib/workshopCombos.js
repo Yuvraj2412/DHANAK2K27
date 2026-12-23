@@ -1,16 +1,7 @@
 import { WORKSHOP_PRICE_MAP } from './workshopPrices';
 import { parsePriceLabel } from './parsePriceLabel';
-import {
-  TEST_WORKSHOP_IDS,
-  TEST_WORKSHOP_COMBOS,
-  TEST_BASIC_COMBO_DISCOUNT,
-} from './testingItems';
 
 const WORKSHOP_BY_ID = WORKSHOP_PRICE_MAP;
-
-function roundMoney(n) {
-  return Math.round((Number(n) || 0) * 100) / 100;
-}
 
 /**
  * Official Dhanak 2027 Workshop Combos (auto-applied in Cart & TiQR Checkout).
@@ -110,23 +101,14 @@ export function calculateCartPricing(items = []) {
     }
   }
 
-  const realRemainingIds = new Set();
-  const testRemainingIds = new Set();
-  for (const id of distinctWorkshopMap.keys()) {
-    if (TEST_WORKSHOP_IDS.has(id)) {
-      testRemainingIds.add(id);
-    } else {
-      realRemainingIds.add(id);
-    }
-  }
-
+  const remainingIds = new Set(distinctWorkshopMap.keys());
   const appliedCombos = [];
 
-  // 1. Apply exact named brochure combos first for real workshops (skip closed combos)
+  // 1. Apply exact named brochure combos first (skip closed combos)
   for (const combo of WORKSHOP_COMBOS) {
     if (combo.closed) continue;
-    if (combo.workshopIds.every((id) => realRemainingIds.has(id))) {
-      combo.workshopIds.forEach((id) => realRemainingIds.delete(id));
+    if (combo.workshopIds.every((id) => remainingIds.has(id))) {
+      combo.workshopIds.forEach((id) => remainingIds.delete(id));
       appliedCombos.push({
         id: combo.id,
         name: combo.name,
@@ -139,14 +121,14 @@ export function calculateCartPricing(items = []) {
     }
   }
 
-  // 2. Apply Basic Combo (Flat ₹50 OFF for any remaining pair of 2 real workshops)
-  const leftoverRealIds = Array.from(realRemainingIds);
-  for (let i = 0; i + 1 < leftoverRealIds.length; i += 2) {
-    const idA = leftoverRealIds[i];
-    const idB = leftoverRealIds[i + 1];
+  // 2. Apply Basic Combo (Flat ₹50 OFF for any remaining pair of 2 workshops)
+  const leftoverIds = Array.from(remainingIds);
+  for (let i = 0; i + 1 < leftoverIds.length; i += 2) {
+    const idA = leftoverIds[i];
+    const idB = leftoverIds[i + 1];
     const priceA = getAuthoritativeItemUnitPrice(distinctWorkshopMap.get(idA));
     const priceB = getAuthoritativeItemUnitPrice(distinctWorkshopMap.get(idB));
-    const pairOriginal = roundMoney(priceA + priceB);
+    const pairOriginal = priceA + priceB;
     const savings = Math.min(BASIC_COMBO_DISCOUNT, pairOriginal);
     const titleA = distinctWorkshopMap.get(idA)?.title || idA;
     const titleB = distinctWorkshopMap.get(idB)?.title || idB;
@@ -157,60 +139,19 @@ export function calculateCartPricing(items = []) {
       description: `${titleA} + ${titleB}`,
       workshopIds: [idA, idB],
       originalPrice: pairOriginal,
-      comboPrice: roundMoney(Math.max(0, pairOriginal - savings)),
+      comboPrice: Math.max(0, pairOriginal - savings),
       savings,
     });
   }
 
-  // 3. Apply isolated Test Named Combo (₹2 + ₹3 -> ₹4) and Test Flat ₹1 OFF (e.g. ₹2 + ₹4 -> ₹5)
-  for (const combo of TEST_WORKSHOP_COMBOS) {
-    if (combo.workshopIds.every((id) => testRemainingIds.has(id))) {
-      combo.workshopIds.forEach((id) => testRemainingIds.delete(id));
-      appliedCombos.push({
-        id: combo.id,
-        name: combo.name,
-        description: combo.description,
-        workshopIds: [...combo.workshopIds],
-        originalPrice: combo.originalPrice,
-        comboPrice: combo.comboPrice,
-        savings: combo.savings,
-      });
-    }
-  }
+  const originalSubtotal = normalizedItems.reduce((sum, item) => {
+    const unit = typeof item?.unitPrice === 'number' ? item.unitPrice : 0;
+    const qty = Number(item?.qty) || 1;
+    return sum + unit * qty;
+  }, 0);
 
-  const leftoverTestIds = Array.from(testRemainingIds);
-  for (let i = 0; i + 1 < leftoverTestIds.length; i += 2) {
-    const idA = leftoverTestIds[i];
-    const idB = leftoverTestIds[i + 1];
-    const priceA = getAuthoritativeItemUnitPrice(distinctWorkshopMap.get(idA));
-    const priceB = getAuthoritativeItemUnitPrice(distinctWorkshopMap.get(idB));
-    const pairOriginal = roundMoney(priceA + priceB);
-    const savings = Math.min(TEST_BASIC_COMBO_DISCOUNT, pairOriginal);
-    const comboPrice = roundMoney(Math.max(0, pairOriginal - savings));
-    const titleA = distinctWorkshopMap.get(idA)?.title || idA;
-    const titleB = distinctWorkshopMap.get(idB)?.title || idB;
-
-    appliedCombos.push({
-      id: `basic-combo-${comboPrice}`,
-      name: 'Test Basic Combo (Flat ₹1 OFF)',
-      description: `${titleA} + ${titleB}`,
-      workshopIds: [idA, idB],
-      originalPrice: pairOriginal,
-      comboPrice,
-      savings,
-    });
-  }
-
-  const originalSubtotal = roundMoney(
-    normalizedItems.reduce((sum, item) => {
-      const unit = typeof item?.unitPrice === 'number' ? item.unitPrice : 0;
-      const qty = Number(item?.qty) || 1;
-      return sum + unit * qty;
-    }, 0)
-  );
-
-  const totalDiscount = roundMoney(appliedCombos.reduce((sum, c) => sum + c.savings, 0));
-  const finalTotal = roundMoney(Math.max(0, originalSubtotal - totalDiscount));
+  const totalDiscount = appliedCombos.reduce((sum, c) => sum + c.savings, 0);
+  const finalTotal = Math.max(0, originalSubtotal - totalDiscount);
 
   return {
     normalizedItems,

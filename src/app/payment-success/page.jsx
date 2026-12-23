@@ -7,7 +7,6 @@ import { motion } from 'framer-motion';
 import { useCart } from '../context/CartContext';
 import { CHECKOUT_STORAGE_KEYS } from '@/lib/checkout';
 import { calculateCartPricing } from '@/lib/workshopCombos';
-import { isTestItemId } from '@/lib/testingItems';
 
 // TiQR often still reports the booking as `pending_payment` for several seconds
 // after the gateway redirects back, so poll instead of giving up on check #1.
@@ -62,7 +61,7 @@ export default function PaymentSuccessPage() {
 function PaymentSuccessContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { refreshRegistered, removeItemsById } = useCart();
+  const { refreshRegistered } = useCart();
   const [status, setStatus] = useState('verifying'); // verifying | success | failed
   const [message, setMessage] = useState('Confirming your payment with TiQR…');
   const [attemptNum, setAttemptNum] = useState(0);
@@ -238,12 +237,6 @@ function PaymentSuccessContent() {
 
       // Single-use — clear only once the save has succeeded so a failed save can retry.
       CHECKOUT_STORAGE_KEYS.forEach((key) => window.localStorage.removeItem(key));
-      const paidTestIds = itemsMeta
-        .map((i) => i?.id)
-        .filter((id) => isTestItemId(id));
-      if (paidTestIds.length > 0) {
-        removeItemsById(paidTestIds);
-      }
       refreshRegistered();
       setStatus('success');
       setMessage('Your registration is confirmed.');
@@ -255,7 +248,7 @@ function PaymentSuccessContent() {
           : 'Something went wrong confirming your payment.'
       );
     }
-  }, [searchParams, router, refreshRegistered, removeItemsById]);
+  }, [searchParams, router, refreshRegistered]);
 
   useEffect(() => {
     let active = true;

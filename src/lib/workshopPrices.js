@@ -34,17 +34,4 @@ export const WORKSHOP_PRICE_MAP = {
     title: 'Novel Architecture and Visual Novel Writing',
     price: '₹199',
   },
-  // Payment testing sandbox workshops (isolated from real workshop combos)
-  'test-ws-2': {
-    title: 'Test Workshop A (₹2)',
-    price: '₹2',
-  },
-  'test-ws-3': {
-    title: 'Test Workshop B (₹3)',
-    price: '₹3',
-  },
-  'test-ws-4': {
-    title: 'Test Workshop C (₹4)',
-    price: '₹4',
-  },
 };

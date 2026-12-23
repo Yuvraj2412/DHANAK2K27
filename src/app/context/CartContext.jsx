@@ -5,7 +5,6 @@ import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseLazy';
 import { parsePriceLabel } from '@/lib/parsePriceLabel';
 import { WORKSHOP_PRICE_MAP } from '@/lib/workshopPrices';
 import { getAuthoritativeWorkshopPrice } from '@/lib/workshopCombos';
-import { isTestItemId } from '@/lib/testingItems';
 import { useAuth } from './AuthContext';
 
 const WORKSHOP_META_BY_ID = WORKSHOP_PRICE_MAP;
@@ -64,7 +63,6 @@ const CartContext = createContext({
   addItem: () => {},
   setItem: () => {},
   removeItem: () => {},
-  removeItemsById: () => {},
   updateQty: () => {},
   clear: () => {},
   hasItem: () => false,
@@ -111,7 +109,6 @@ function paidDatesFrom(itemsPaid) {
  * item only counts when every day in the cart line is already paid; a
  * workshop/event/merch line counts as soon as its id is registered. */
 function isPaidCartItem(item, registeredIds, paidDates) {
-  if (isTestItemId(item?.id)) return false;
   if (DAY_ITEM_IDS.has(item.id)) {
     const dates = item.details?.dates || [];
     const paid = paidDates[item.id];
@@ -265,7 +262,7 @@ export function CartProvider({ children }) {
       if (isClosedBookingItem(item)) {
         return { bookingClosed: true };
       }
-      if (!isTestItemId(item.id) && registeredIds.has(String(item.id))) {
+      if (registeredIds.has(String(item.id))) {
         return { alreadyRegistered: true };
       }
       const itemWithQty = { qty: 1, ...item };
@@ -310,7 +307,7 @@ export function CartProvider({ children }) {
       if (isClosedBookingItem(item)) {
         return { bookingClosed: true };
       }
-      if (!isTestItemId(item.id) && registeredIds.has(String(item.id))) {
+      if (registeredIds.has(String(item.id))) {
         return { alreadyRegistered: true };
       }
       const full = { qty: 1, ...item };
@@ -372,25 +369,16 @@ export function CartProvider({ children }) {
   // Delivery is a shared add-on across all merch items, not its own
   // purchasable thing — it can't be cancelled on its own while merch items
   // remain in the cart, and it auto-drops once the last merch item does.
-  // Sandbox `test-merch` and `test-delivery` follow the exact same rule
-  // independently so testing never collides with real festival merch.
   const removeItem = useCallback(
     async (key) => {
       const current = user ? items : readLocalCart();
-      const realMerchCount = current.filter(
-        (i) => i.kind === 'merch' && i.id !== 'test-merch'
-      ).length;
-      const testMerchCount = current.filter((i) => i.id === 'test-merch').length;
+      const merchCount = current.filter((i) => i.kind === 'merch').length;
 
-      if (key === 'delivery' && realMerchCount > 0) return;
-      if (key === 'test-delivery' && testMerchCount > 0) return;
+      if (key === 'delivery' && merchCount > 0) return;
 
-      const target = current.find((i) => i.key === key);
-      const removingRealMerch = target?.kind === 'merch' && target?.id !== 'test-merch';
-      const removingTestMerch = target?.id === 'test-merch';
+      const removingMerch = current.find((i) => i.key === key)?.kind === 'merch';
       const keysToRemove = new Set([key]);
-      if (removingRealMerch && realMerchCount - 1 === 0) keysToRemove.add('delivery');
-      if (removingTestMerch && testMerchCount - 1 === 0) keysToRemove.add('test-delivery');
+      if (removingMerch && merchCount - 1 === 0) keysToRemove.add('delivery');
 
       let nextItems = [];
       setItems((prev) => {
@@ -415,36 +403,6 @@ export function CartProvider({ children }) {
     [user, items]
   );
 
-  const removeItemsById = useCallback(
-    async (ids) => {
-      const idSet = new Set((Array.isArray(ids) ? ids : []).map(String));
-      if (idSet.size === 0) return;
-      const removedKeys = [];
-      setItems((prev) => {
-        const nextItems = prev.filter((i) => {
-          const match = idSet.has(String(i.id)) || idSet.has(String(i.key));
-          if (match) removedKeys.push(i.key);
-          return !match;
-        });
-        writeLocalCart(nextItems);
-        return nextItems;
-      });
-      if (user && removedKeys.length > 0 && isSupabaseConfigured()) {
-        try {
-          const supabase = await getSupabaseClient();
-          await supabase
-            .from('cart_items')
-            .delete()
-            .eq('user_id', user.id)
-            .in('item_key', removedKeys);
-        } catch (e) {
-          console.warn('[CartContext] remote removeItemsById failed', e);
-        }
-      }
-    },
-    [user]
-  );
-
   const clear = useCallback(async () => {
     writeLocalCart([]);
     setItems([]);
@@ -467,8 +425,8 @@ export function CartProvider({ children }) {
   // on any CartProvider render at all, not just ones where the cart
   // actually changed. Memoizing the value object fixes that.
   const value = useMemo(
-    () => ({ items, addItem, setItem, removeItem, removeItemsById, updateQty, clear, hasItem, isRegistered, refreshRegistered }),
-    [items, addItem, setItem, removeItem, removeItemsById, updateQty, clear, hasItem, isRegistered, refreshRegistered]
+    () => ({ items, addItem, setItem, removeItem, updateQty, clear, hasItem, isRegistered, refreshRegistered }),
+    [items, addItem, setItem, removeItem, updateQty, clear, hasItem, isRegistered, refreshRegistered]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
