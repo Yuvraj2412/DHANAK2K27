@@ -37,7 +37,7 @@ function InterferenceText({
   );
 }
 
-function useReveal(threshold = 0.1) {
+function useReveal(threshold = 0.01) {
   const ref = useRef(null);
   const [visible, setVisible] = useState(false);
 
@@ -49,7 +49,11 @@ function useReveal(threshold = 0.1) {
       { threshold }
     );
     obs.observe(el);
-    return () => obs.disconnect();
+    const fallback = setTimeout(() => setVisible(true), 350);
+    return () => {
+      obs.disconnect();
+      clearTimeout(fallback);
+    };
   }, [threshold]);
 
   return { ref, visible };
@@ -628,8 +632,8 @@ export default function EventFullDetail({ id: propId }) {
         </Link>
       </div>
 
-      {/* Content */}
-      <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "4rem 1.5rem 6rem" }}>
+      {/* Content — zIndex 10 ensures it renders above IlluminatedTileBackdrop (z-[1]) */}
+      <div style={{ position: "relative", zIndex: 10, maxWidth: "1100px", margin: "0 auto", padding: "7.5rem 1.5rem 6rem" }}>
         {/* ── Hero Header ──────────────────────────────────── */}
         <div style={{ marginBottom: "3rem" }}>
           <CinematicBox title="" accentColor={card.accentColor} glowColor={card.glowColor} delay={0}>
