@@ -95,15 +95,26 @@ export async function getCatalog(kind) {
       ]);
 
       const contentById = Object.fromEntries((content || []).map((row) => [row.id, rowToCard(row)]));
+      const ticketById = Object.fromEntries((tickets || []).map((t) => [t.id, t]));
       const localIds = new Set(DHANAK_EVENTS.map((e) => e.id));
 
       // Keep all 27 official Dhanak events authoritative for titles/categories/details,
-      // plus append any custom events created via the Admin dashboard.
+      // while overlaying live price & TiQR ticket_id from public.tickets when set.
+      const syncedLocalEvents = DHANAK_EVENTS.map((ev) => {
+        const t = ticketById[ev.id];
+        if (!t) return ev;
+        return {
+          ...ev,
+          ...(t.cost != null && t.cost !== '' ? { price: t.cost } : {}),
+          ...(t.ticket_id != null ? { ticketId: t.ticket_id } : {}),
+        };
+      });
+
       const extraDbCards = (tickets || [])
         .filter((ticket) => !localIds.has(ticket.id) && contentById[ticket.id]?.title)
         .map((ticket) => withTicket(contentById[ticket.id], ticket));
 
-      return [...DHANAK_EVENTS, ...extraDbCards];
+      return [...syncedLocalEvents, ...extraDbCards];
     } catch {
       return DHANAK_EVENTS;
     }
@@ -158,7 +169,26 @@ export async function getCatalogItem(kind, id) {
     if (!isSupabaseConfigured()) return null;
   } else if (kind === 'event') {
     const local = DHANAK_EVENTS.find((e) => e.id === id);
-    if (local) return local;
+    if (local) {
+      if (!isSupabaseConfigured()) return local;
+      try {
+        const { data: ticket } = await supabase
+          .from('tickets')
+          .select('cost, ticket_id')
+          .eq('id', id)
+          .maybeSingle();
+        if (ticket) {
+          return {
+            ...local,
+            ...(ticket.cost != null && ticket.cost !== '' ? { price: ticket.cost } : {}),
+            ...(ticket.ticket_id != null ? { ticketId: ticket.ticket_id } : {}),
+          };
+        }
+      } catch {
+        // fall back to local defaults
+      }
+      return local;
+    }
     if (!isSupabaseConfigured()) return null;
   } else if (!isSupabaseConfigured()) {
     return null;
