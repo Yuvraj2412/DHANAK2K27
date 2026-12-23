@@ -3,6 +3,7 @@ import { createServerSupabase } from '../../_supabase-server';
 import { requireAdmin } from '@/lib/adminAuth';
 import {
   addEventToUserRegistration,
+  notifyAddedTeamMembers,
   removeEventFromUserRegistration,
   resolveMemberProfiles,
 } from '@/lib/eventTeams';
@@ -127,6 +128,16 @@ export async function PATCH(req) {
           )
         : []),
     ]);
+
+    if (added.length > 0) {
+      await notifyAddedTeamMembers(supabase, {
+        req,
+        eventId: team.event_id,
+        leaderCode: team.leader_unique_code,
+        addedCodes: added,
+        fullRosterCodes: memberCodes,
+      });
+    }
 
     await supabase.from('admin_logs').insert({
       admin_callsign: admin.callsign,

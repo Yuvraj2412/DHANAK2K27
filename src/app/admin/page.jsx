@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import CertificateManager from './components/CertificateManager';
 import { getPromos, DEFAULT_PROMOS } from '@/lib/promoStore';
+import { DHANAK_WORKSHOPS } from '@/lib/dhanakWorkshops';
+import { DHANAK_EVENTS } from '@/lib/dhanakEvents';
 import { groupBySection } from '../lib/groupBySection';
 import { FOOD_ADDONS, STAY_DATES } from '../accommodation/merchData';
 import QrScanner from '../components/QrScanner';
@@ -55,12 +57,27 @@ function adminHeaders(session, extra = {}) {
   };
 }
 
-// Populated once by AdminDashboard's catalog-fetch effect (module-level so
-// the module-scope helper functions below — findCatalogItem, paidBuckets —
-// don't need the catalog threaded through every call site).
-let CATALOG = [];
-let WORKSHOP_IDS = new Set();
-let EVENT_IDS = new Set();
+// Pre-seeded from the official Dhanak 2027 catalog so filters and badges
+// work immediately on frame 1, then merged with live /api/admin/catalog rows.
+const INITIAL_CATALOG = [
+  ...DHANAK_WORKSHOPS.map((w) => ({
+    id: String(w.id),
+    kind: 'workshop',
+    title: w.title,
+    section: w.section || 'Workshops',
+    sectionColor: w.sectionColor || w.accentColor || '#FF6B00',
+  })),
+  ...DHANAK_EVENTS.map((e) => ({
+    id: String(e.id),
+    kind: 'event',
+    title: e.title,
+    section: e.section || 'Events',
+    sectionColor: e.sectionColor || e.accentColor || '#FFB300',
+  })),
+];
+let CATALOG = [...INITIAL_CATALOG];
+let WORKSHOP_IDS = new Set(DHANAK_WORKSHOPS.map((w) => String(w.id)));
+let EVENT_IDS = new Set(DHANAK_EVENTS.map((e) => String(e.id)));
 const FOOD_ADDON_IDS = new Set(FOOD_ADDONS.map((f) => f.id));
 const DAY_PASS_LABELS = new Map(DAY_PASSES.map((pass) => [pass.id, pass.title]));
 const DAY_PASS_IDS = new Set(DAY_PASS_LABELS.keys());
@@ -182,7 +199,7 @@ function registeredEventIds(user) {
   if (status !== 'paid' && status !== 'team') return [];
   const ids = Array.isArray(user.registration?.workshop_ids) ? user.registration.workshop_ids : [];
   return ids
-    .filter((id) => status === 'team' || EVENT_IDS.has(String(id)))
+    .filter((id) => EVENT_IDS.has(String(id)))
     .map(String);
 }
 
@@ -497,7 +514,6 @@ const CATALOG_COLOR_FIELDS = [
 const FILTERS = [
   { key: 'event', label: 'Has Event', icon: Sparkles, test: hasEventReg },
   { key: 'workshop', label: 'Has Workshop', icon: ListChecks, test: hasWorkshopReg },
-  { key: 'day-pass', label: 'Has Day Pass', icon: CalendarClock, test: hasDayPass },
   { key: 'food', label: 'Has Food', icon: UtensilsCrossed, test: hasFood },
   { key: 'accommodation', label: 'Has Accommodation', icon: BedDouble, test: hasAccommodation },
 ];
@@ -530,7 +546,7 @@ function AdminDashboard({ session, onLogout }) {
   const [logsLoaded, setLogsLoaded] = useState(false);
   const [logFilter, setLogFilter] = useState('changes'); // 'all' | 'changes' | 'login' | 'logout'
   const [loggingOut, setLoggingOut] = useState(false);
-  const [catalogReady, setCatalogReady] = useState(false);
+  const [catalogVersion, setCatalogVersion] = useState(0);
 
   // Refreshed on mount AND every time users reload (see loadUsers below) —
   // otherwise a workshop/event added mid-session stays absent from
@@ -548,12 +564,24 @@ function AdminDashboard({ session, onLogout }) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) return;
     const items = data.data || [];
-    const workshops = items.filter((c) => c.kind === 'workshop');
-    const events = items.filter((c) => c.kind === 'event');
-    CATALOG = items.map((c) => ({ ...c, title: c.title || c.id }));
-    WORKSHOP_IDS = new Set(workshops.map((c) => String(c.id)));
-    EVENT_IDS = new Set(events.map((c) => String(c.id)));
-    setCatalogReady(true);
+    const byId = new Map(INITIAL_CATALOG.map((c) => [c.id, c]));
+    for (const c of items) {
+      const id = String(c.id);
+      const prev = byId.get(id);
+      byId.set(id, {
+        ...(prev || {}),
+        ...c,
+        id,
+        title: c.title || prev?.title || id,
+        section: c.section || prev?.section || (c.kind === 'workshop' ? 'Workshops' : 'Events'),
+        sectionColor: c.section_color || c.sectionColor || prev?.sectionColor,
+      });
+    }
+    const merged = Array.from(byId.values());
+    CATALOG = merged;
+    WORKSHOP_IDS = new Set(merged.filter((c) => c.kind === 'workshop').map((c) => String(c.id)));
+    EVENT_IDS = new Set(merged.filter((c) => c.kind === 'event').map((c) => String(c.id)));
+    setCatalogVersion((v) => v + 1);
   };
 
   useEffect(() => {
@@ -788,25 +816,24 @@ function AdminDashboard({ session, onLogout }) {
         .map(({ u }) => u);
     }
     return list;
-  }, [users, search, eventSearch, activeFilters, foodSort, dateSort]);
+  }, [users, search, eventSearch, activeFilters, foodSort, dateSort, catalogVersion]);
 
   const filterCounts = useMemo(() => {
     const counts = {};
     for (const f of FILTERS) counts[f.key] = users.filter(f.test).length;
     return counts;
-  }, [users]);
+  }, [users, catalogVersion]);
 
   const stats = useMemo(() => {
     const food = foodBreakdown(users);
     return {
       workshop: users.filter(hasWorkshopReg).length,
       event: users.filter(hasEventReg).length,
-      dayPass: users.filter(hasDayPass).length,
       food: users.filter(hasFood).length,
       foodBreakdown: food,
       accommodation: users.filter(hasAccommodation).length,
     };
-  }, [users]);
+  }, [users, catalogVersion]);
 
   const exportRegistrants = () => {
     // groupMode's "grouped" is filtered's rows re-sliced into one row per
@@ -989,19 +1016,26 @@ function AdminDashboard({ session, onLogout }) {
 
   const grouped = useMemo(() => {
     if (!groupMode) return null;
-    // Build synthetic "cards" — one per (user, workshop_id) pair — then reuse
-    // groupBySection against the catalog's section metadata.
+    // Build synthetic "cards" — one per matching (user, item) pair — strictly
+    // filtered to the active category (Workshops and/or Events) so clicking
+    // "Has Event" never mixes in workshops or merch, and vice-versa.
     const rows = [];
     for (const u of filtered) {
-      const ids = Array.isArray(u.registration?.workshop_ids) ? u.registration.workshop_ids : [];
-      if (ids.length === 0) {
-        rows.push({ section: 'Unregistered', sectionColor: '#64748b', user: u });
-        continue;
+      const matchingIds = [];
+      if (workshopFilterActive) {
+        for (const id of paidIds(u).map(String)) {
+          if (WORKSHOP_IDS.has(id)) matchingIds.push(id);
+        }
       }
-      for (const id of ids) {
+      if (eventFilterActive) {
+        for (const id of registeredEventIds(u)) {
+          if (!matchingIds.includes(id)) matchingIds.push(id);
+        }
+      }
+      for (const id of matchingIds) {
         const item = findCatalogItem(id);
         rows.push({
-          section: item?.section || 'Other',
+          section: item?.section || (WORKSHOP_IDS.has(id) ? 'Workshops' : 'Events'),
           sectionColor: item?.sectionColor,
           user: u,
           itemTitle: item?.title || String(id),
@@ -1009,7 +1043,7 @@ function AdminDashboard({ session, onLogout }) {
       }
     }
     return groupBySection(rows);
-  }, [filtered, groupMode]);
+  }, [filtered, groupMode, workshopFilterActive, eventFilterActive, catalogVersion]);
 
   return (
     <div className="relative min-h-[calc(100dvh-12rem)] overflow-hidden bg-[#030508] text-white">
@@ -1288,10 +1322,9 @@ function AdminDashboard({ session, onLogout }) {
 
           {tab === 'registrants' && (
             <div>
-              <div className="mb-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="mb-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 <StatCard icon={ListChecks} label="Workshops" value={stats.workshop} />
                 <StatCard icon={Sparkles} label="Events" value={stats.event} />
-                <StatCard icon={CalendarClock} label="Day Passes" value={stats.dayPass} />
                 <StatCard
                   icon={UtensilsCrossed}
                   label="Food"
@@ -1534,7 +1567,16 @@ function LogRow({ log }) {
   );
 }
 
-function buildProfileModalDataFromUser(u) {
+const TEAM_BADGE_PALETTE = [
+  'border-cyan-400/45 bg-cyan-500/15 text-cyan-200',
+  'border-fuchsia-400/45 bg-fuchsia-500/15 text-fuchsia-200',
+  'border-emerald-400/45 bg-emerald-500/15 text-emerald-200',
+  'border-amber-400/45 bg-amber-500/15 text-amber-200',
+  'border-sky-400/45 bg-sky-500/15 text-sky-200',
+  'border-rose-400/45 bg-rose-500/15 text-rose-200',
+];
+
+function buildProfileModalDataFromUser(u, teamsByCode = new Map()) {
   const buckets = paidBuckets(u);
   const ids = paidIds(u).map(String);
   const itemsPaid = Array.isArray(u.registration?.details?.items_paid)
@@ -1561,6 +1603,9 @@ function buildProfileModalDataFromUser(u) {
     .filter((v, idx, arr) => arr.indexOf(v) === idx)
     .join(' · ');
 
+  const normCode = String(u.unique_code || '').trim().toUpperCase();
+  const userTeams = normCode ? teamsByCode.get(normCode) || [] : [];
+
   return {
     name: u.name || null,
     unique_code: u.unique_code || null,
@@ -1579,6 +1624,7 @@ function buildProfileModalDataFromUser(u) {
     workshops: buckets.workshops,
     events: buckets.events,
     food: buckets.food,
+    teams: userTeams,
   };
 }
 
@@ -1587,6 +1633,89 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
   const [result, setResult] = useState(null); // { loading } | { error } | { data, already, viewOnly }
   const [manualCode, setManualCode] = useState('');
   const [checkedInSearch, setCheckedInSearch] = useState('');
+  const [rawTeams, setRawTeams] = useState([]);
+  const [teamNameByCode, setTeamNameByCode] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/team', { headers: adminHeaders(session), cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active || !json?.success) return;
+        setRawTeams(Array.isArray(json.data) ? json.data : []);
+        setTeamNameByCode(json.nameByCode || {});
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
+  const { teamsByCode, checkedInTeamGroups } = useMemo(() => {
+    const userByCode = new Map(
+      (users || [])
+        .filter((u) => u.unique_code)
+        .map((u) => [String(u.unique_code).trim().toUpperCase(), u])
+    );
+
+    const perEventCount = new Map();
+    const byCode = new Map();
+    const groupsWithCheckedIn = [];
+
+    rawTeams.forEach((team, idx) => {
+      const eventId = String(team.event_id || '');
+      const eventTitle = findCatalogItem(eventId)?.title || eventId;
+      const teamNo = (perEventCount.get(eventId) || 0) + 1;
+      perEventCount.set(eventId, teamNo);
+
+      const leaderCode = String(team.leader_unique_code || '').trim().toUpperCase();
+      const memberCodes = [
+        ...new Set(
+          [leaderCode, ...(Array.isArray(team.member_codes) ? team.member_codes : [])]
+            .map((c) => String(c || '').trim().toUpperCase())
+            .filter(Boolean)
+        ),
+      ];
+
+      const members = memberCodes.map((c) => {
+        const u = userByCode.get(c);
+        return {
+          unique_code: c,
+          name: u?.name || teamNameByCode[c] || null,
+          checked_in_at: u?.checked_in_at || null,
+          is_leader: c === leaderCode,
+        };
+      });
+
+      const checkedInCount = members.filter((m) => Boolean(m.checked_in_at)).length;
+      const colorClass = TEAM_BADGE_PALETTE[idx % TEAM_BADGE_PALETTE.length];
+
+      const enriched = {
+        id: team.id,
+        team_label: `Team #${teamNo}`,
+        event_id: eventId,
+        event_title: eventTitle,
+        leader_unique_code: leaderCode,
+        confirmed: Boolean(team.confirmed),
+        colorClass,
+        checkedInCount,
+        totalCount: members.length,
+        members,
+      };
+
+      for (const c of memberCodes) {
+        const list = byCode.get(c) || [];
+        list.push({ ...enriched, is_leader: c === leaderCode });
+        byCode.set(c, list);
+      }
+
+      if (checkedInCount > 0) {
+        groupsWithCheckedIn.push(enriched);
+      }
+    });
+
+    return { teamsByCode: byCode, checkedInTeamGroups: groupsWithCheckedIn };
+  }, [rawTeams, teamNameByCode, users]);
 
   const handleScan = async (code) => {
     setScanning(false);
@@ -1621,10 +1750,16 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
   const visibleCheckedIn = checkedInSearch.trim()
     ? checkedIn.filter((u) => {
         const q = checkedInSearch.trim().toLowerCase();
+        const code = String(u.unique_code || '').trim().toUpperCase();
+        const teamText = (teamsByCode.get(code) || [])
+          .map((t) => `${t.event_title} ${t.team_label}`)
+          .join(' ')
+          .toLowerCase();
         return (
           (u.name || '').toLowerCase().includes(q) ||
           (u.unique_code || '').toLowerCase().includes(q) ||
-          (u.phone || '').toLowerCase().includes(q)
+          (u.phone || '').toLowerCase().includes(q) ||
+          teamText.includes(q)
         );
       })
     : checkedIn;
@@ -1686,6 +1821,53 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
         />
       )}
 
+      {checkedInTeamGroups.length > 0 && (
+        <div className="mt-7 rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
+          <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">
+            <Users size={12} /> Checked-In Teams ({checkedInTeamGroups.length})
+          </p>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {checkedInTeamGroups.map((grp) => (
+              <div
+                key={grp.id}
+                className="rounded-xl border border-white/10 bg-black/35 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${grp.colorClass}`}
+                  >
+                    <Users size={11} />
+                    {grp.event_title} · {grp.team_label}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-emerald-300">
+                    {grp.checkedInCount}/{grp.totalCount} Checked In
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {grp.members.map((m) => (
+                    <span
+                      key={m.unique_code}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] ${
+                        m.checked_in_at
+                          ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/10 bg-white/[0.03] text-white/45'
+                      }`}
+                    >
+                      <span>{m.checked_in_at ? '✓' : '○'}</span>
+                      <span className="font-semibold">{m.name || m.unique_code}</span>
+                      <span className="font-mono text-[10px] opacity-75">({m.unique_code})</span>
+                      {m.is_leader && (
+                        <span className="text-[9px] font-bold uppercase text-amber-300">Leader</span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-orange-400/80">
@@ -1698,8 +1880,8 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
                 type="text"
                 value={checkedInSearch}
                 onChange={(e) => setCheckedInSearch(e.target.value)}
-                placeholder="Search checked-in…"
-                className="w-52 rounded-full border border-white/15 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-white/35 outline-none focus:border-orange-500/50"
+                placeholder="Search name, DHN-ID, or team…"
+                className="w-56 rounded-full border border-white/15 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-white/35 outline-none focus:border-orange-500/50"
               />
             </div>
           )}
@@ -1715,7 +1897,7 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
                 <tr className="border-b border-white/10 bg-white/[0.03] text-[10px] uppercase tracking-[0.15em] text-white/40">
                   <th className="px-4 py-2.5 font-semibold">Name</th>
                   <th className="px-4 py-2.5 font-semibold">DHN-ID</th>
-                  <th className="px-4 py-2.5 font-semibold">Phone</th>
+                  <th className="px-4 py-2.5 font-semibold">Team</th>
                   <th className="px-4 py-2.5 font-semibold">Passes</th>
                   <th className="px-4 py-2.5 font-semibold">Check-in Time</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Profile</th>
@@ -1724,21 +1906,42 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
               <tbody>
                 {visibleCheckedIn.map((u) => {
                   const buckets = paidBuckets(u);
+                  const code = String(u.unique_code || '').trim().toUpperCase();
+                  const userTeams = code ? teamsByCode.get(code) || [] : [];
                   return (
                     <tr
                       key={u.user_id}
                       onClick={() =>
                         setResult({
-                          data: buildProfileModalDataFromUser(u),
+                          data: buildProfileModalDataFromUser(u, teamsByCode),
                           already: true,
                           viewOnly: true,
                         })
                       }
                       className="cursor-pointer border-b border-white/5 last:border-b-0 transition-colors hover:bg-orange-500/[0.07]"
                     >
-                      <td className="px-4 py-3 font-semibold text-white/90">{u.name || 'Unnamed'}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-white/90">{u.name || 'Unnamed'}</p>
+                        {u.phone && <p className="text-[11px] text-white/45 font-mono">{u.phone}</p>}
+                      </td>
                       <td className="px-4 py-3 font-mono text-amber-300">{u.unique_code || '—'}</td>
-                      <td className="px-4 py-3 text-white/65">{u.phone || '—'}</td>
+                      <td className="px-4 py-3">
+                        {userTeams.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {userTeams.map((t) => (
+                              <span
+                                key={t.id}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${t.colorClass}`}
+                              >
+                                <Users size={10} />
+                                {t.event_title} · {t.team_label} ({t.checkedInCount}/{t.totalCount} in)
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-white/30">Solo</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
                           {buckets.workshops.length > 0 && (
@@ -1963,6 +2166,57 @@ function CheckInResultModal({ result, onRescan, onClose }) {
                   </div>
                 )}
               </div>
+
+              {/* Team Rosters & Live Teammate Check-In Status */}
+              {Array.isArray(d.teams) && d.teams.length > 0 && (
+                <div className="pt-2 border-t border-white/10 space-y-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">
+                    Team Roster ({d.teams.length})
+                  </p>
+                  {d.teams.map((t) => {
+                    const members = Array.isArray(t.members) ? t.members : [];
+                    const checkedCount = members.filter((m) => Boolean(m.checked_in_at)).length;
+                    return (
+                      <div
+                        key={t.id || t.event_id}
+                        className="rounded-xl border border-cyan-500/25 bg-cyan-500/[0.06] p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white">
+                            {t.event_title || t.event_id}
+                            {t.team_label ? ` · ${t.team_label}` : ''}
+                            <span className="ml-2 text-[10px] font-mono uppercase text-amber-300">
+                              {t.is_leader ? 'Leader' : 'Member'}
+                            </span>
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-emerald-300">
+                            {checkedCount}/{members.length} Checked In
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {members.map((m) => (
+                            <span
+                              key={m.unique_code}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] ${
+                                m.checked_in_at
+                                  ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-white/10 bg-black/40 text-white/50'
+                              }`}
+                            >
+                              <span>{m.checked_in_at ? '✓' : '○'}</span>
+                              <span className="font-semibold">{m.name || m.unique_code}</span>
+                              <span className="font-mono text-[10px] opacity-75">({m.unique_code})</span>
+                              {m.is_leader && (
+                                <span className="text-[9px] font-bold uppercase text-amber-300">Leader</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

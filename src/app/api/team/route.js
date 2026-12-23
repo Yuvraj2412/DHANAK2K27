@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '../_supabase-server';
-import { addEventToUserRegistration, resolveMemberProfiles } from '@/lib/eventTeams';
+import {
+  addEventToUserRegistration,
+  notifyAddedTeamMembers,
+  resolveMemberProfiles,
+} from '@/lib/eventTeams';
 import { findRegistrationForUser } from '@/lib/registrationLookup';
 import { resolveEventGroupSize } from '@/lib/groupSize';
 
@@ -64,10 +68,10 @@ export async function GET(req) {
           clashMessage,
           profile: matched
             ? {
-                name: matched.name,
-                uniqueCode: matched.unique_code,
-                userId: matched.user_id,
-              }
+              name: matched.name,
+              uniqueCode: matched.unique_code,
+              userId: matched.user_id,
+            }
             : null,
         },
       });
@@ -220,6 +224,14 @@ export async function POST(req) {
     }
 
     await addEventToUserRegistration(supabase, memberProfiles[0].user_id, eventId);
+
+    await notifyAddedTeamMembers(supabase, {
+      req,
+      eventId,
+      leaderCode: caller.uniqueCode,
+      addedCodes: [memberCode],
+      fullRosterCodes: nextRoster,
+    });
 
     return NextResponse.json({ success: true, data: team });
   } catch (err) {

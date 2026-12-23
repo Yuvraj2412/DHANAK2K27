@@ -78,10 +78,10 @@ export async function POST(req) {
       : {};
     const email = String(
       body.email ||
-        clientDetails.email ||
-        booking?.email ||
-        parentMeta.email ||
-        ''
+      clientDetails.email ||
+      booking?.email ||
+      parentMeta.email ||
+      ''
     )
       .trim()
       .toLowerCase();
@@ -106,10 +106,10 @@ export async function POST(req) {
 
     const tiqr_participant_identification_id = String(
       body.tiqr_participant_identification_id ||
-        clientDetails.tiqr_participant_identification_id ||
-        booking?.participant_identification_id ||
-        booking?.booking_id ||
-        ''
+      clientDetails.tiqr_participant_identification_id ||
+      booking?.participant_identification_id ||
+      booking?.booking_id ||
+      ''
     ).trim();
 
     const payment_id = String(
@@ -129,9 +129,9 @@ export async function POST(req) {
     const clientWorkshopIds = Array.isArray(body.workshop_ids)
       ? body.workshop_ids
       : String(body.workshop_ids || '')
-          .split(',')
-          .map((id) => id.trim())
-          .filter(Boolean);
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean);
     const tiqrWorkshopIds = lines.flatMap((l) => l.workshopIds);
     const incomingIds = [...new Set([...clientWorkshopIds, ...tiqrWorkshopIds])];
 
@@ -185,17 +185,17 @@ export async function POST(req) {
       clientItems.length > 0
         ? clientItems
         : lines.flatMap((line) => {
-            const ids = line.workshopIds.length > 0 ? line.workshopIds : [line.meta.internal_id].filter(Boolean);
-            const share = ids.length > 0 ? line.amountRupees / ids.length : line.amountRupees;
-            return ids.map((id) => ({
-              id,
-              title: line.title || id,
-              qty: line.qty || 1,
-              unitPrice: line.qty > 0 ? Math.round((share / line.qty) * 100) / 100 : share,
-              dates: line.itemDates,
-              lineUid: line.uid,
-            }));
-          });
+          const ids = line.workshopIds.length > 0 ? line.workshopIds : [line.meta.internal_id].filter(Boolean);
+          const share = ids.length > 0 ? line.amountRupees / ids.length : line.amountRupees;
+          return ids.map((id) => ({
+            id,
+            title: line.title || id,
+            qty: line.qty || 1,
+            unitPrice: line.qty > 0 ? Math.round((share / line.qty) * 100) / 100 : share,
+            dates: line.itemDates,
+            lineUid: line.uid,
+          }));
+        });
 
     const existingItemsPaid = Array.isArray(existingUser?.details?.items_paid)
       ? existingUser.details.items_paid
@@ -271,7 +271,7 @@ export async function POST(req) {
             : alreadyRecordedAny
               ? 0
               : verifiedTotalRupees)) *
-          100
+        100
       ) / 100;
 
     if (newItemsPaid.length > 0) {
@@ -346,6 +346,7 @@ export async function POST(req) {
           teams: teamsToPersist,
           leaderUserId: finalUserId,
           fallbackLeaderCode: registrationDetails.unique_code || '',
+          req,
         });
       } catch (teamErr) {
         console.warn('[save-registration] event_teams sync warning:', teamErr.message);
@@ -371,6 +372,33 @@ export async function POST(req) {
       };
     });
 
+    const fallbackIdItems = incomingIds.map((id) => ({
+      internal_id: id,
+      id,
+      title: id,
+      qty: 1,
+      amount: incomingIds.length > 0 ? Math.round((verifiedTotalRupees / incomingIds.length) * 100) / 100 : verifiedTotalRupees,
+      dates: [],
+    }));
+
+    const fallbackLineItems = lines.map((line) => ({
+      internal_id: line.workshopIds[0] || line.meta?.internal_id || 'dhanak-pass',
+      id: line.workshopIds[0] || line.meta?.internal_id || 'dhanak-pass',
+      title: line.title || 'Dhanak 2027 Pass',
+      qty: line.qty || 1,
+      amount: line.amountRupees || 0,
+      dates: line.itemDates || [],
+    }));
+
+    const emailItems =
+      newItemsPaid.length > 0
+        ? newItemsPaid
+        : fallbackIncomingItems.length > 0
+          ? fallbackIncomingItems
+          : fallbackIdItems.length > 0
+            ? fallbackIdItems
+            : fallbackLineItems;
+
     await sendRegistrationOrderEmailOnce({
       supabase,
       req,
@@ -380,7 +408,7 @@ export async function POST(req) {
         tiqr_participant_identification_id || order_id || canonicalBookingUid,
       participantName: registrationDetails.name,
       passCode: registrationDetails.unique_code,
-      rawItems: newItemsPaid.length > 0 ? newItemsPaid : fallbackIncomingItems,
+      rawItems: emailItems,
       totalAmountRupees: verifiedTotalRupees,
     });
 

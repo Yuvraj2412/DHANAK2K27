@@ -1,6 +1,137 @@
 // Shared by /api/team (user-facing), /api/admin/team (admin edits),
 // /api/save-registration, and /api/tiqr/webhook.
 import { resolveEventGroupSize } from '@/lib/groupSize';
+import { DHANAK_EVENTS } from '@/lib/dhanakEvents';
+import { DHANAK_WORKSHOPS } from '@/lib/dhanakWorkshops';
+import {
+  isMailerConfigured,
+  sendDhanakTeamAddedEmail,
+} from '@/lib/dhanakMailer';
+import { resolvePublicSiteUrl } from '@/lib/orderConfirmationEmail';
+
+const STATIC_EVENT_MAP = Object.fromEntries(
+  [...DHANAK_EVENTS, ...DHANAK_WORKSHOPS].map((item) => [item.id, item])
+);
+
+async function resolveEventEmailMeta(supabase, eventId) {
+  const staticItem = STATIC_EVENT_MAP[eventId];
+  if (staticItem) {
+    return {
+      title: staticItem.title || eventId,
+      date: staticItem.eventDate || staticItem.timing || '',
+      venue: staticItem.venue || '',
+      image: staticItem.image || '',
+    };
+  }
+  try {
+    const { data: row } = await supabase
+      .from('catalog_items')
+      .select('title, event_date, timing, venue, image')
+      .eq('id', eventId)
+      .maybeSingle();
+    if (row) {
+      return {
+        title: row.title || eventId,
+        date: row.event_date || row.timing || '',
+        venue: row.venue || '',
+        image: row.image || '',
+      };
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return { title: eventId, date: '', venue: '', image: '' };
+}
+
+/**
+ * Sends a custom DHANAK 2027 email to each newly added non-leader teammate.
+ * Non-fatal: SMTP issues never roll back team creation or checkout.
+ */
+export async function notifyAddedTeamMembers(
+  supabase,
+  { req = null, eventId, leaderCode = '', addedCodes = [], fullRosterCodes = [] }
+) {
+  if (!isMailerConfigured() || !eventId) return { sent: 0 };
+  const normLeader = String(leaderCode || '').trim().toUpperCase();
+  const targetCodes = [
+    ...new Set(
+      (Array.isArray(addedCodes) ? addedCodes : [])
+        .map((c) => String(c || '').trim().toUpperCase())
+        .filter((c) => c && c !== normLeader)
+    ),
+  ];
+  if (targetCodes.length === 0) return { sent: 0 };
+
+  try {
+    const rosterCodes = [
+      ...new Set(
+        [normLeader, ...(Array.isArray(fullRosterCodes) ? fullRosterCodes : []), ...targetCodes]
+          .map((c) => String(c || '').trim().toUpperCase())
+          .filter(Boolean)
+      ),
+    ];
+
+    const [{ data: profiles }, eventMeta] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('user_id, unique_code, name, email')
+        .in('unique_code', rosterCodes),
+      resolveEventEmailMeta(supabase, eventId),
+    ]);
+
+    const profileByCode = new Map(
+      (profiles || []).map((p) => [String(p.unique_code || '').trim().toUpperCase(), p])
+    );
+
+    const leaderProfile = profileByCode.get(normLeader) || null;
+    const leaderName = leaderProfile?.name || normLeader || 'Your Team Leader';
+    const siteUrl = resolvePublicSiteUrl(req);
+
+    const teamMembers = rosterCodes.map((code) => {
+      const p = profileByCode.get(code);
+      return {
+        code,
+        name: p?.name || '',
+        isLeader: code === normLeader,
+      };
+    });
+
+    const results = await Promise.allSettled(
+      targetCodes.map(async (code) => {
+        const prof = profileByCode.get(code);
+        if (!prof) return false;
+
+        let memberEmail = String(prof.email || '').trim().toLowerCase();
+        if (!memberEmail && prof.user_id) {
+          const { data: authUser } = await supabase.auth.admin.getUserById(prof.user_id);
+          memberEmail = String(authUser?.user?.email || '').trim().toLowerCase();
+        }
+        if (!memberEmail) return false;
+
+        await sendDhanakTeamAddedEmail({
+          to: memberEmail,
+          memberName: prof.name || 'Participant',
+          memberPassCode: code,
+          leaderName,
+          leaderPassCode: normLeader,
+          eventTitle: eventMeta.title,
+          eventDate: eventMeta.date,
+          eventVenue: eventMeta.venue,
+          eventImage: eventMeta.image,
+          teamMembers,
+          siteUrl,
+        });
+        return true;
+      })
+    );
+
+    const sent = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+    return { sent };
+  } catch (err) {
+    console.warn('[eventTeams] notifyAddedTeamMembers non-fatal error:', err?.message || err);
+    return { sent: 0 };
+  }
+}
 
 /** Merges eventId into a teammate's own registrations row, same union
  * semantics as /api/save-registration, without touching payment fields
@@ -88,7 +219,7 @@ export async function resolveMemberProfiles(supabase, codes) {
  */
 export async function persistCheckoutTeams(
   supabase,
-  { teams, leaderUserId, fallbackLeaderCode = '' }
+  { teams, leaderUserId, fallbackLeaderCode = '', req = null }
 ) {
   if (!teams || typeof teams !== 'object') return;
 
@@ -142,6 +273,20 @@ export async function persistCheckoutTeams(
     const isTeamFull =
       allMemberCodes.length >= (Number(t.groupSize) || requiredGroupSize);
 
+    // Check existing team roster before upsert so we only email newly added teammates
+    const { data: prevTeam } = await supabase
+      .from('event_teams')
+      .select('member_codes')
+      .eq('event_id', eventId)
+      .eq('leader_user_id', leaderUserId)
+      .maybeSingle();
+
+    const prevCodeSet = new Set(
+      (Array.isArray(prevTeam?.member_codes) ? prevTeam.member_codes : []).map((c) =>
+        String(c || '').trim().toUpperCase()
+      )
+    );
+
     const { error: teamUpsertError } = await supabase.from('event_teams').upsert(
       {
         event_id: eventId,
@@ -168,6 +313,17 @@ export async function persistCheckoutTeams(
         if (tp.user_id) {
           await addEventToUserRegistration(supabase, tp.user_id, eventId);
         }
+      }
+
+      const newlyAddedCodes = nonLeaderCodes.filter((c) => !prevCodeSet.has(c));
+      if (newlyAddedCodes.length > 0) {
+        await notifyAddedTeamMembers(supabase, {
+          req,
+          eventId,
+          leaderCode,
+          addedCodes: newlyAddedCodes,
+          fullRosterCodes: allMemberCodes,
+        });
       }
     }
   }

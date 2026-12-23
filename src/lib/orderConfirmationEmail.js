@@ -200,14 +200,26 @@ async function claimRegistrationOrderEmail(supabase, email, bookingUid) {
 
   // Row-locked conditional update ensures concurrent webhook + redirect
   // notifications for the same booking UID never send duplicate emails.
-  const { data: updated, error: updateErr } = await supabase
+  // Handle `details IS NULL` explicitly because PostgreSQL evaluates
+  // `NOT (NULL @> ...)` as NULL (falsy) and would match zero rows.
+  let updateQuery = supabase
     .from('registrations')
     .update({ details: nextDetails })
-    .eq('email', email)
-    .not('details', 'cs', JSON.stringify({ order_emails_sent: [bookingUid] }))
-    .select('id');
+    .eq('email', email);
+
+  updateQuery =
+    current.details == null
+      ? updateQuery.is('details', null)
+      : updateQuery.not('details', 'cs', JSON.stringify({ order_emails_sent: [bookingUid] }));
+
+  const { data: updated, error: updateErr } = await updateQuery.select('id');
 
   if (updateErr || !updated || updated.length === 0) {
+    console.warn('[orderConfirmationEmail] claim not acquired:', {
+      email,
+      bookingUid,
+      error: updateErr?.message || null,
+    });
     return { claimed: false, reason: 'concurrent_claim' };
   }
 
@@ -260,6 +272,11 @@ export async function sendRegistrationOrderEmailOnce({
   const cleanUid = String(bookingUid || '').trim();
 
   if (!isMailerConfigured() || !cleanEmail || !cleanUid || !supabase) {
+    console.warn('[orderConfirmationEmail] skipped:', {
+      mailerConfigured: isMailerConfigured(),
+      hasEmail: Boolean(cleanEmail),
+      hasUid: Boolean(cleanUid),
+    });
     return { sent: false, skipped: 'unconfigured_or_missing_args' };
   }
 

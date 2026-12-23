@@ -232,6 +232,7 @@ async function processBookingNotification(supabase, notification, req) {
           teams: teamMap,
           leaderUserId: finalUserId,
           fallbackLeaderCode: details.unique_code || '',
+          req,
         });
       } catch (teamErr) {
         console.warn('[tiqr/webhook] event_teams sync warning:', teamErr.message);
@@ -252,17 +253,25 @@ async function processBookingNotification(supabase, notification, req) {
     );
 
   const fallbackEmailEntries = lines.flatMap((line) => {
-    const share =
-      line.workshopIds.length > 0
-        ? Math.round((line.amountRupees / line.workshopIds.length) * 100) / 100
-        : line.amountRupees;
-    return line.workshopIds.map((id) => ({
-      internal_id: id,
-      title: line.title || id,
-      qty: line.qty || 1,
-      amount: share,
-      dates: line.itemDates,
-    }));
+    if (line.workshopIds.length > 0) {
+      const share = Math.round((line.amountRupees / line.workshopIds.length) * 100) / 100;
+      return line.workshopIds.map((id) => ({
+        internal_id: id,
+        title: line.title || id,
+        qty: line.qty || 1,
+        amount: share,
+        dates: line.itemDates,
+      }));
+    }
+    return [
+      {
+        internal_id: line.meta?.internal_id || 'dhanak-pass',
+        title: line.title || 'Dhanak 2027 Pass',
+        qty: line.qty || 1,
+        amount: line.amountRupees || 0,
+        dates: line.itemDates,
+      },
+    ];
   });
 
   await sendRegistrationOrderEmailOnce({

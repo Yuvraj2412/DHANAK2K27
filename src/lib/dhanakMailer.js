@@ -554,3 +554,177 @@ export async function sendDhanakOrderConfirmationEmail({
 
   await sendRawDhanakMail({ to, subject, text, html });
 }
+
+/**
+ * Builds the custom DHANAK 2027 email sent to a participant whenever a team
+ * leader (or admin) adds them to a team for a group event.
+ */
+function buildTeamAddedContent({
+  memberName,
+  memberPassCode,
+  leaderName,
+  leaderPassCode,
+  eventTitle,
+  eventDate,
+  eventVenue,
+  eventImage,
+  teamMembers = [],
+  supportEmail,
+  siteUrl,
+}) {
+  const safeMemberName = String(memberName || '').trim() || 'Participant';
+  const safeMemberCode = String(memberPassCode || '').trim();
+  const safeLeaderName = String(leaderName || '').trim() || 'Your Team Leader';
+  const safeLeaderCode = String(leaderPassCode || '').trim();
+  const safeEventTitle = String(eventTitle || '').trim() || 'Dhanak 2027 Event';
+  const safeEventDate = String(eventDate || '').trim();
+  const safeEventVenue = String(eventVenue || '').trim();
+  const publicBase = resolvePublicBaseUrl(siteUrl);
+  const profileUrl = `${publicBase}/profile`;
+  const bannerUrl = resolveEmailImageUrl(eventImage || DEFAULT_ORDER_BANNER_PATH, publicBase);
+
+  const sig = buildDhanakSignature({ supportEmail, siteUrl: publicBase });
+
+  const rosterList = Array.isArray(teamMembers) ? teamMembers : [];
+  const textRosterLines = rosterList.map((m, idx) => {
+    const label = m.name ? `${m.name} (${m.code})` : m.code;
+    return `  ${idx + 1}. ${label}${m.isLeader ? ' [Team Leader]' : ''}`;
+  });
+
+  const text = [
+    `Dear ${safeMemberName},`,
+    '',
+    `Great news! ${safeLeaderName}${safeLeaderCode ? ` (${safeLeaderCode})` : ''} has added you to their team for ${safeEventTitle} at DHANAK 2027 (IIST).`,
+    '',
+    `Event: ${safeEventTitle}`,
+    ...(safeEventDate ? [`Schedule: ${safeEventDate}`] : []),
+    ...(safeEventVenue ? [`Venue: ${safeEventVenue}`] : []),
+    ...(safeMemberCode ? [`Your Dhanak Pass ID: ${safeMemberCode}`] : []),
+    '',
+    ...(textRosterLines.length > 0 ? ['Current Team Roster:', ...textRosterLines, ''] : []),
+    `This event is now linked to your DHANAK 2027 profile. View your pass & QR code here: ${profileUrl}`,
+    '',
+    ...sig.textLines,
+  ].join('\n');
+
+  const rosterRowsHtml = rosterList
+    .map((m, idx) => {
+      const displayName = escapeHtml(m.name || 'Participant');
+      const displayCode = escapeHtml(m.code || '');
+      const roleBadge = m.isLeader
+        ? `<span style="display:inline-block;margin-left:6px;padding:2px 7px;border-radius:9999px;background-color:#ffedd5;color:#c2410c;font-size:10px;font-weight:700;text-transform:uppercase;">Leader</span>`
+        : '';
+      return `
+        <tr>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;font-size:13px;color:#111827;">
+            ${idx + 1}. <strong>${displayName}</strong>${roleBadge}
+          </td>
+          <td align="right" style="padding:7px 10px;border-bottom:1px solid #f3f4f6;font-family:'Courier New',Courier,monospace;font-size:12px;font-weight:700;color:#c2410c;">
+            ${displayCode}
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  const html = `<!doctype html>
+<html>
+  <body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;background-color:#ffffff;">
+    <div style="max-width:600px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;border-radius:10px;overflow:hidden;background-color:#0c0a09;border:1px solid #292524;">
+        <tr>
+          <td style="padding:0;background-color:#0c0a09;">
+            <img src="${escapeHtml(bannerUrl)}" alt="${escapeHtml(safeEventTitle)}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;" />
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:14px 18px;border-top:2px solid #ea580c;background-color:#0c0a09;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#fb923c;margin:0 0 4px 0;">DHANAK 2027 &middot; TEAM REGISTRATION</div>
+            <div style="font-size:20px;font-weight:700;color:#ffffff;margin:0;line-height:1.25;">You&apos;ve Been Added to a Team!</div>
+          </td>
+        </tr>
+      </table>
+
+      <p style="margin:0 0 12px 0;">Dear ${escapeHtml(safeMemberName)},</p>
+      <p style="margin:0 0 16px 0;">
+        <strong>${escapeHtml(safeLeaderName)}</strong>${safeLeaderCode ? ` (<span style="font-family:'Courier New',Courier,monospace;color:#c2410c;font-weight:700;">${escapeHtml(safeLeaderCode)}</span>)` : ''} has added you to their team for <strong>${escapeHtml(safeEventTitle)}</strong> at DHANAK 2027!
+      </p>
+
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background-color:#fff7ed;border-left:3px solid #ea580c;border-radius:4px;">
+        <tr>
+          <td style="padding:12px 14px;font-size:13px;color:#374151;">
+            <div style="margin-bottom:4px;"><strong>Event:</strong> ${escapeHtml(safeEventTitle)}</div>
+            ${safeEventDate ? `<div style="margin-bottom:4px;"><strong>Schedule:</strong> ${escapeHtml(safeEventDate)}</div>` : ''}
+            ${safeEventVenue ? `<div style="margin-bottom:4px;"><strong>Venue:</strong> ${escapeHtml(safeEventVenue)}</div>` : ''}
+            ${
+              safeMemberCode
+                ? `<div><strong>Your Dhanak Pass ID:</strong> <span style="font-family:'Courier New',Courier,monospace;font-size:15px;font-weight:700;color:#c2410c;">${escapeHtml(safeMemberCode)}</span></div>`
+                : ''
+            }
+          </td>
+        </tr>
+      </table>
+
+      ${
+        rosterList.length > 0
+          ? `<p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#374151;">
+              Team Roster (${rosterList.length})
+            </p>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
+              ${rosterRowsHtml}
+            </table>`
+          : ''
+      }
+
+      <p style="margin:0 0 16px 0;font-size:13px;color:#4b5563;">
+        This event is already synced to your account—no separate payment is required from you. Present your DHANAK Pass QR from your Profile at check-in.
+      </p>
+
+      <p style="margin:0 0 18px 0;">
+        <a href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 20px;background-color:#ea580c;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;border-radius:9999px;">
+          View Your Profile &amp; QR Pass &rarr;
+        </a>
+      </p>
+
+      ${sig.html}
+    </div>
+  </body>
+</html>`;
+
+  return { text, html };
+}
+
+/**
+ * Sends a custom DHANAK 2027 email notification to a newly added teammate.
+ */
+export async function sendDhanakTeamAddedEmail({
+  to,
+  memberName,
+  memberPassCode,
+  leaderName,
+  leaderPassCode,
+  eventTitle,
+  eventDate,
+  eventVenue,
+  eventImage,
+  teamMembers = [],
+  siteUrl,
+}) {
+  const safeTitle = String(eventTitle || '').trim() || 'Dhanak 2027 Event';
+  const subject = `You've Been Added to a Team: ${safeTitle} — DHANAK 2027 · IIST`;
+  const { user } = getSmtpConfig();
+  const { text, html } = buildTeamAddedContent({
+    memberName,
+    memberPassCode,
+    leaderName,
+    leaderPassCode,
+    eventTitle: safeTitle,
+    eventDate,
+    eventVenue,
+    eventImage,
+    teamMembers,
+    supportEmail: user,
+    siteUrl,
+  });
+
+  await sendRawDhanakMail({ to, subject, text, html });
+}

@@ -1,17 +1,16 @@
 import { NextResponse, after } from 'next/server';
 import { createServerSupabase } from '../../_supabase-server';
 import { requireAdmin } from '@/lib/adminAuth';
-import { formatScanResult, getCachedScanCatalogMeta } from '@/lib/scanLookup';
+import {
+  formatScanResult,
+  getCachedScanCatalogMeta,
+  hydrateAttendeeTeams,
+} from '@/lib/scanLookup';
 
 /**
  * Admin Check In tab: scans a QR (DHN-id), stamps profiles.checked_in_at the
- * first time only, and returns the full attendee record for the popup.
+ * first time only, and returns the full attendee record + team roster for the popup.
  * Re-scanning an already-checked-in attendee never overwrites the timestamp.
- *
- * Optimized for rapid gate throughput (50+ people in line):
- * - Runs admin auth + full profile fetch in parallel (1st round-trip)
- * - Runs check-in stamp + registration lookup + cached catalog meta in parallel (2nd round-trip)
- * - Writes audit log asynchronously via `after()` after the response is returned
  */
 export async function POST(req) {
   try {
@@ -45,8 +44,8 @@ export async function POST(req) {
     const alreadyCheckedIn = Boolean(profile.checked_in_at);
     const stampedAt = alreadyCheckedIn ? profile.checked_in_at : new Date().toISOString();
 
-    // Round-trip 2: stamp check-in (if first time), load registration, and read cached catalog meta in parallel
-    const [updateRes, regRes, catalogMeta] = await Promise.all([
+    // Round-trip 2: stamp check-in (if first time), load registration, teams, and cached catalog meta in parallel
+    const [updateRes, regRes, teamsRes, catalogMeta] = await Promise.all([
       alreadyCheckedIn
         ? Promise.resolve({ error: null })
         : supabase
@@ -58,6 +57,10 @@ export async function POST(req) {
         .select('email, workshop_ids, details, payment_status, amount')
         .eq('user_id', profile.user_id)
         .maybeSingle(),
+      supabase
+        .from('event_teams')
+        .select('id, event_id, leader_user_id, leader_unique_code, member_codes, confirmed')
+        .or(`leader_user_id.eq.${profile.user_id},member_codes.cs.{${code}}`),
       getCachedScanCatalogMeta(supabase),
     ]);
 
@@ -72,7 +75,23 @@ export async function POST(req) {
     const updatedProfile = alreadyCheckedIn
       ? profile
       : { ...profile, checked_in_at: stampedAt };
-    const data = formatScanResult(updatedProfile, registration, catalogMeta);
+
+    const rawTeams = teamsRes?.data || [];
+    const teams =
+      rawTeams.length > 0
+        ? await hydrateAttendeeTeams(supabase, rawTeams, code, catalogMeta)
+        : [];
+
+    // Ensure the attendee's own fresh checked_in_at is reflected immediately inside team members
+    for (const t of teams) {
+      for (const m of t.members) {
+        if (m.unique_code === code && !m.checked_in_at) {
+          m.checked_in_at = stampedAt;
+        }
+      }
+    }
+
+    const data = formatScanResult(updatedProfile, registration, catalogMeta, teams);
 
     // Log audit entry in the background so gate check-in returns immediately
     if (!alreadyCheckedIn) {
