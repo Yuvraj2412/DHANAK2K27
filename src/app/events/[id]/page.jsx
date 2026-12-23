@@ -12,7 +12,7 @@ import EventFullDetail from "./EventFullDetail";
 
 // Reversible event unlock list: remove an event ID (or clear this Set)
 // to revert that event page back to the "Announcing Later" placeholder.
-const UNLOCKED_EVENT_IDS = new Set(["battle-of-bands"]);
+const UNLOCKED_EVENT_IDS = new Set();
 
 export default function EventDetailPage() {
   const params = useParams();
