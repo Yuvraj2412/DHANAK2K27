@@ -1,42 +1,38 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createServerSupabase } from '../../_supabase-server';
 import { requireAdmin } from '@/lib/adminAuth';
-import { lookupByUniqueCode } from '@/lib/scanLookup';
+import { formatScanResult, getCachedScanCatalogMeta } from '@/lib/scanLookup';
 
 /**
- * Admin Check In tab: scans a QR (CNS-id), stamps profiles.checked_in_at the
+ * Admin Check In tab: scans a QR (DHN-id), stamps profiles.checked_in_at the
  * first time only, and returns the full attendee record for the popup.
  * Re-scanning an already-checked-in attendee never overwrites the timestamp.
  *
- * Eligibility is simply "has an account" (a profiles row with this
- * unique_code) — no event/workshop registration and no accommodation
- * booking is required to check in.
+ * Optimized for rapid gate throughput (50+ people in line):
+ * - Runs admin auth + full profile fetch in parallel (1st round-trip)
+ * - Runs check-in stamp + registration lookup + cached catalog meta in parallel (2nd round-trip)
+ * - Writes audit log asynchronously via `after()` after the response is returned
  */
 export async function POST(req) {
   try {
     const supabase = createServerSupabase();
-    const admin = await requireAdmin(req, supabase);
-    if (!admin) {
-      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
-    }
-
     const body = await req.json().catch(() => ({}));
     const code = String(body?.code || '').trim().toUpperCase();
     if (!code) {
       return NextResponse.json({ success: false, message: 'code is required.' }, { status: 400 });
     }
 
-    // profiles has no email column — email lives on `registrations`, looked
-    // up separately below only when we actually need it for the audit log.
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('user_id, checked_in_at')
-      .eq('unique_code', code)
-      .maybeSingle();
+    // Round-trip 1: verify admin & load full profile simultaneously
+    const [admin, profileRes] = await Promise.all([
+      requireAdmin(req, supabase),
+      supabase.from('profiles').select('*').eq('unique_code', code).maybeSingle(),
+    ]);
 
-    // Surface the real DB error instead of a misleading "not found" — e.g.
-    // if the checked_in_at column migration hasn't been applied yet, this
-    // query errors and profile comes back undefined even for a real code.
+    if (!admin) {
+      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { data: profile, error: profileError } = profileRes;
     if (profileError) {
       console.error('[admin/checkin POST] profile lookup', profileError);
       return NextResponse.json({ success: false, message: profileError.message }, { status: 500 });
@@ -46,41 +42,61 @@ export async function POST(req) {
       return NextResponse.json({ success: false, message: 'No attendee found for that code.' }, { status: 404 });
     }
 
-    let alreadyCheckedIn = !!profile.checked_in_at;
+    const alreadyCheckedIn = Boolean(profile.checked_in_at);
+    const stampedAt = alreadyCheckedIn ? profile.checked_in_at : new Date().toISOString();
 
-    if (!alreadyCheckedIn) {
-      const now = new Date().toISOString();
-      const { error: updateError } = await supabase
-        .from('profiles')
-        .update({ checked_in_at: now })
-        .eq('user_id', profile.user_id);
-
-      if (updateError) {
-        return NextResponse.json({ success: false, message: updateError.message }, { status: 500 });
-      }
-
-      const { data: registration } = await supabase
+    // Round-trip 2: stamp check-in (if first time), load registration, and read cached catalog meta in parallel
+    const [updateRes, regRes, catalogMeta] = await Promise.all([
+      alreadyCheckedIn
+        ? Promise.resolve({ error: null })
+        : supabase
+            .from('profiles')
+            .update({ checked_in_at: stampedAt })
+            .eq('user_id', profile.user_id),
+      supabase
         .from('registrations')
-        .select('email')
+        .select('email, workshop_ids, details, payment_status, amount')
         .eq('user_id', profile.user_id)
-        .maybeSingle();
+        .maybeSingle(),
+      getCachedScanCatalogMeta(supabase),
+    ]);
 
-      await supabase.from('admin_logs').insert({
-        admin_callsign: admin.callsign,
-        admin_name: admin?.name || null,
-        action: 'check_in',
-        target_user_id: profile.user_id,
-        target_email: registration?.email || null,
-        changes: { after: { checked_in_at: now } },
+    if (updateRes?.error) {
+      return NextResponse.json({ success: false, message: updateRes.error.message }, { status: 500 });
+    }
+    if (regRes?.error) {
+      return NextResponse.json({ success: false, message: regRes.error.message }, { status: 500 });
+    }
+
+    const registration = regRes.data || null;
+    const updatedProfile = alreadyCheckedIn
+      ? profile
+      : { ...profile, checked_in_at: stampedAt };
+    const data = formatScanResult(updatedProfile, registration, catalogMeta);
+
+    // Log audit entry in the background so gate check-in returns immediately
+    if (!alreadyCheckedIn) {
+      after(async () => {
+        try {
+          await supabase.from('admin_logs').insert({
+            admin_callsign: admin.callsign,
+            admin_name: admin?.name || null,
+            action: 'check_in',
+            target_user_id: profile.user_id,
+            target_email: registration?.email || profile.email || null,
+            changes: { after: { checked_in_at: stampedAt } },
+          });
+        } catch (logErr) {
+          console.error('[admin/checkin POST] audit log insert failed', logErr);
+        }
       });
     }
 
-    const data = await lookupByUniqueCode(supabase, code);
-    if (!data) {
-      return NextResponse.json({ success: false, message: 'No attendee found for that code.' }, { status: 404 });
-    }
-
-    return NextResponse.json({ success: true, already_checked_in: alreadyCheckedIn, data });
+    return NextResponse.json({
+      success: true,
+      already_checked_in: alreadyCheckedIn,
+      data,
+    });
   } catch (err) {
     console.error('[admin/checkin POST]', err);
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

@@ -1109,7 +1109,27 @@ function AdminDashboard({ session, onLogout }) {
 
           {tab === 'checkin' && (
             <div>
-              <CheckInPanel session={session} pushToast={pushToast} users={users} onRefresh={loadUsers} />
+              <CheckInPanel
+                session={session}
+                pushToast={pushToast}
+                users={users}
+                onCheckedIn={(checkedData) => {
+                  if (!checkedData?.unique_code) return;
+                  const targetCode = String(checkedData.unique_code).trim().toUpperCase();
+                  let matched = false;
+                  setUsers((prev) =>
+                    prev.map((u) => {
+                      if (String(u.unique_code || '').trim().toUpperCase() !== targetCode) return u;
+                      matched = true;
+                      return {
+                        ...u,
+                        checked_in_at: checkedData.checked_in_at || new Date().toISOString(),
+                      };
+                    })
+                  );
+                  if (!matched) loadUsers();
+                }}
+              />
             </div>
           )}
 
@@ -1514,10 +1534,59 @@ function LogRow({ log }) {
   );
 }
 
-function CheckInPanel({ session, pushToast, users, onRefresh }) {
+function buildProfileModalDataFromUser(u) {
+  const buckets = paidBuckets(u);
+  const ids = paidIds(u).map(String);
+  const itemsPaid = Array.isArray(u.registration?.details?.items_paid)
+    ? u.registration.details.items_paid
+    : [];
+  const paidMerch = itemsPaid
+    .filter((it) => String(it?.internal_id || '').startsWith('merch-'))
+    .map((it) => {
+      const qty = Number(it.qty) || 1;
+      return qty > 1 ? `${cleanItemTitle(it)} x${qty}` : cleanItemTitle(it);
+    });
+  if (paidMerch.length === 0) {
+    for (const id of ids) {
+      if (id.startsWith('merch-')) paidMerch.push(findCatalogItem(id)?.title || id);
+    }
+  }
+  const hasDelivery = ids.includes('delivery');
+  const merchSummary = [
+    u.merch_selection || null,
+    ...paidMerch,
+    hasDelivery ? 'Home Delivery' : null,
+  ]
+    .filter(Boolean)
+    .filter((v, idx, arr) => arr.indexOf(v) === idx)
+    .join(' · ');
+
+  return {
+    name: u.name || null,
+    unique_code: u.unique_code || null,
+    email: u.email || null,
+    phone: u.phone || null,
+    college: u.college || null,
+    college_id: u.college_id || null,
+    aadhaar_number: u.aadhaar_number || null,
+    city: u.city || null,
+    gender: u.gender || null,
+    accommodation_room: u.accommodation_room || null,
+    merch_selection: merchSummary || null,
+    checked_in_at: u.checked_in_at || null,
+    payment_status: u.registration?.payment_status || null,
+    amount_paid: u.registration?.amount ?? null,
+    workshops: buckets.workshops,
+    events: buckets.events,
+    food: buckets.food,
+  };
+}
+
+function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
   const [scanning, setScanning] = useState(false);
-  const [result, setResult] = useState(null); // { loading } | { error } | { data, already }
+  const [result, setResult] = useState(null); // { loading } | { error } | { data, already, viewOnly }
   const [manualCode, setManualCode] = useState('');
+  const [checkedInSearch, setCheckedInSearch] = useState('');
 
   const handleScan = async (code) => {
     setScanning(false);
@@ -1539,7 +1608,7 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
           ? `${json.data.name || json.data.unique_code} was already checked in.`
           : `Checked in ${json.data.name || json.data.unique_code}.`
       );
-      if (!json.already_checked_in) onRefresh?.();
+      if (!json.already_checked_in) onCheckedIn?.(json.data);
     } catch (err) {
       setResult({ error: err.message || 'Something went wrong.' });
     }
@@ -1548,6 +1617,17 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
   const checkedIn = (users || [])
     .filter((u) => u.checked_in_at)
     .sort((a, b) => new Date(b.checked_in_at) - new Date(a.checked_in_at));
+
+  const visibleCheckedIn = checkedInSearch.trim()
+    ? checkedIn.filter((u) => {
+        const q = checkedInSearch.trim().toLowerCase();
+        return (
+          (u.name || '').toLowerCase().includes(q) ||
+          (u.unique_code || '').toLowerCase().includes(q) ||
+          (u.phone || '').toLowerCase().includes(q)
+        );
+      })
+    : checkedIn;
 
   return (
     <div>
@@ -1582,7 +1662,7 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value.toUpperCase())}
             placeholder="Enter DHN-ID manually"
-            className="w-48 rounded-full border border-white/15 bg-black/40 px-4 py-2.5 text-xs font-mono outline-none transition-colors focus:border-orange-500/30/60"
+            className="w-48 rounded-full border border-white/15 bg-black/40 px-4 py-2.5 text-xs font-mono outline-none transition-colors focus:border-orange-500/60"
           />
           <button
             type="submit"
@@ -1607,9 +1687,23 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
       )}
 
       <div className="mt-8">
-        <p className="mb-3 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-orange-400/80">
-          <CalendarCheck2 size={12} /> Checked In ({checkedIn.length})
-        </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-orange-400/80">
+            <CalendarCheck2 size={12} /> Checked In ({checkedIn.length}) · Click any attendee to view full profile
+          </p>
+          {checkedIn.length > 0 && (
+            <div className="relative">
+              <Search size={12} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35" />
+              <input
+                type="text"
+                value={checkedInSearch}
+                onChange={(e) => setCheckedInSearch(e.target.value)}
+                placeholder="Search checked-in…"
+                className="w-52 rounded-full border border-white/15 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-white/35 outline-none focus:border-orange-500/50"
+              />
+            </div>
+          )}
+        </div>
         {checkedIn.length === 0 ? (
           <p className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-4 py-6 text-center text-xs text-white/30">
             No one has checked in yet.
@@ -1622,18 +1716,55 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
                   <th className="px-4 py-2.5 font-semibold">Name</th>
                   <th className="px-4 py-2.5 font-semibold">DHN-ID</th>
                   <th className="px-4 py-2.5 font-semibold">Phone</th>
+                  <th className="px-4 py-2.5 font-semibold">Passes</th>
                   <th className="px-4 py-2.5 font-semibold">Check-in Time</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">Profile</th>
                 </tr>
               </thead>
               <tbody>
-                {checkedIn.map((u) => (
-                  <tr key={u.user_id} className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
-                    <td className="px-4 py-2.5 font-semibold text-white/85">{u.name || 'Unnamed'}</td>
-                    <td className="px-4 py-2.5 font-mono text-amber-300">{u.unique_code || '—'}</td>
-                    <td className="px-4 py-2.5 text-white/60">{u.phone || '—'}</td>
-                    <td className="px-4 py-2.5 text-white/60">{new Date(u.checked_in_at).toLocaleString()}</td>
-                  </tr>
-                ))}
+                {visibleCheckedIn.map((u) => {
+                  const buckets = paidBuckets(u);
+                  return (
+                    <tr
+                      key={u.user_id}
+                      onClick={() =>
+                        setResult({
+                          data: buildProfileModalDataFromUser(u),
+                          already: true,
+                          viewOnly: true,
+                        })
+                      }
+                      className="cursor-pointer border-b border-white/5 last:border-b-0 transition-colors hover:bg-orange-500/[0.07]"
+                    >
+                      <td className="px-4 py-3 font-semibold text-white/90">{u.name || 'Unnamed'}</td>
+                      <td className="px-4 py-3 font-mono text-amber-300">{u.unique_code || '—'}</td>
+                      <td className="px-4 py-3 text-white/65">{u.phone || '—'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {buckets.workshops.length > 0 && (
+                            <span className="rounded-full border border-orange-500/35 bg-orange-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                              {buckets.workshops.length} Workshop{buckets.workshops.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          {buckets.events.length > 0 && (
+                            <span className="rounded-full border border-purple-500/35 bg-purple-500/15 px-2 py-0.5 text-[10px] font-semibold text-purple-200">
+                              {buckets.events.length} Event{buckets.events.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          {buckets.workshops.length === 0 && buckets.events.length === 0 && (
+                            <span className="text-[11px] text-white/35">—</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-white/60">{new Date(u.checked_in_at).toLocaleString()}</td>
+                      <td className="px-4 py-3 text-right">
+                        <span className="inline-flex items-center rounded-full border border-orange-500/40 bg-orange-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          View
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1643,57 +1774,209 @@ function CheckInPanel({ session, pushToast, users, onRefresh }) {
   );
 }
 
+function CheckInDetailTile({ label, value, highlight = false, mono = false }) {
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2">
+      <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/40">{label}</p>
+      <p
+        className={`mt-0.5 truncate text-xs font-semibold ${
+          highlight ? 'text-amber-300' : 'text-white/90'
+        } ${mono ? 'font-mono' : ''}`}
+        title={value || undefined}
+      >
+        {value || '—'}
+      </p>
+    </div>
+  );
+}
+
 function CheckInResultModal({ result, onRescan, onClose }) {
   useBodyScrollLock(true);
+  const d = result.data;
+  const workshops = Array.isArray(d?.workshops) ? d.workshops : [];
+  const events = Array.isArray(d?.events) ? d.events : [];
+  const food = Array.isArray(d?.food) ? d.food : [];
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/80 p-6 pt-14 sm:pt-16">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#050b0f] p-6">
-        {result.loading && <p className="text-center text-sm text-white/50">Looking up attendee…</p>}
-
-        {result.error && <p className="mb-4 text-center text-sm text-red-300">{result.error}</p>}
-
-        {result.data && (
-          <>
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-lg font-bold text-white">{result.data.name || 'Unnamed'}</p>
-              <span
-                className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.15em] ${
-                  result.already ? 'bg-amber-400/15 text-amber-300' : 'bg-gradient-to-r from-orange-500 to-amber-500/15 text-amber-300'
-                }`}
-              >
-                {result.already ? 'Already Checked In' : 'Checked In Now'}
-              </span>
-            </div>
-            <div className="mb-4 grid grid-cols-1 gap-1.5 text-xs text-white/60 sm:grid-cols-2">
-              <p>DHN-ID: <span className="text-amber-300">{result.data.unique_code}</span></p>
-              <p>Phone: {result.data.phone || '—'}</p>
-              <p>College: {result.data.college || '—'}</p>
-              <p>College ID: {result.data.college_id || '—'}</p>
-              <p>Aadhaar: {result.data.aadhaar_number || '—'}</p>
-              <p>City: {result.data.city || '—'}</p>
-              <p>Gender: {result.data.gender || '—'}</p>
-              <p>Accommodation: {result.data.accommodation_room || '—'}</p>
-              <p className="sm:col-span-2">
-                Check-in time:{' '}
-                {result.data.checked_in_at ? new Date(result.data.checked_in_at).toLocaleString() : '—'}
-              </p>
-              <p className="sm:col-span-2">Workshops: {result.data.workshops?.join(', ') || '—'}</p>
-              <p className="sm:col-span-2">Events: {result.data.events?.join(', ') || '—'}</p>
-              <p className="sm:col-span-2">Merch: {result.data.merch_selection || '—'}</p>
-            </div>
-          </>
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/80 backdrop-blur-sm p-4 pt-12 sm:p-6 sm:pt-16"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#090C12] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+      >
+        {result.loading && (
+          <div className="p-8 text-center space-y-2">
+            <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-orange-500/30 border-t-orange-400" />
+            <p className="text-sm font-medium text-white/70">Checking in attendee…</p>
+          </div>
         )}
 
-        <div className="flex gap-2">
+        {result.error && (
+          <div className="p-6 text-center space-y-4">
+            <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {result.error}
+            </p>
+          </div>
+        )}
+
+        {d && (
+          <div className="divide-y divide-white/10">
+            {/* Header */}
+            <div className="p-5 sm:p-6 bg-gradient-to-r from-orange-500/[0.08] via-transparent to-transparent">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xl font-black tracking-tight text-white truncate">
+                    {d.name || 'Unnamed Attendee'}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <span className="rounded-md border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
+                      {d.unique_code || '—'}
+                    </span>
+                    {d.checked_in_at && (
+                      <span className="text-[11px] text-white/50">
+                        Checked in: {new Date(d.checked_in_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] ${
+                    result.already
+                      ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                      : 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                  }`}
+                >
+                  {result.viewOnly
+                    ? 'Checked In'
+                    : result.already
+                      ? 'Already Checked In'
+                      : '✓ Checked In Now'}
+                </span>
+              </div>
+            </div>
+
+            {/* Attendee Info Grid */}
+            <div className="p-5 sm:p-6">
+              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-orange-400/85">
+                Attendee Details
+              </p>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <CheckInDetailTile label="Phone" value={d.phone} mono />
+                <CheckInDetailTile label="College" value={d.college} />
+                <CheckInDetailTile label="College ID" value={d.college_id} mono />
+                <CheckInDetailTile label="Aadhaar" value={d.aadhaar_number} mono />
+                <CheckInDetailTile label="City" value={d.city} />
+                <CheckInDetailTile label="Gender" value={d.gender} />
+                <CheckInDetailTile label="Accommodation Room" value={d.accommodation_room} highlight={Boolean(d.accommodation_room)} />
+                <CheckInDetailTile
+                  label="Payment Status"
+                  value={
+                    d.payment_status
+                      ? `${String(d.payment_status).toUpperCase()}${d.amount_paid ? ` · ₹${d.amount_paid}` : ''}`
+                      : '—'
+                  }
+                  highlight={d.payment_status === 'paid' || d.payment_status === 'team'}
+                />
+                {d.email && <CheckInDetailTile label="Email" value={d.email} />}
+              </div>
+            </div>
+
+            {/* Registered Passes & Purchases */}
+            <div className="p-5 sm:p-6 space-y-4">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-orange-400/85">
+                Registered Passes &amp; Purchases
+              </p>
+
+              {/* Workshops */}
+              <div>
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  Workshops ({workshops.length})
+                </p>
+                {workshops.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {workshops.map((w, idx) => (
+                      <span
+                        key={`${w}-${idx}`}
+                        className="rounded-lg border border-orange-500/35 bg-orange-500/12 px-2.5 py-1 text-xs font-medium text-amber-100"
+                      >
+                        {w}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-white/35">None</p>
+                )}
+              </div>
+
+              {/* Events */}
+              <div>
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  Events ({events.length})
+                </p>
+                {events.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {events.map((ev, idx) => (
+                      <span
+                        key={`${ev}-${idx}`}
+                        className="rounded-lg border border-purple-500/35 bg-purple-500/15 px-2.5 py-1 text-xs font-medium text-purple-100"
+                      >
+                        {ev}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-white/35">None</p>
+                )}
+              </div>
+
+              {/* Merch & Food */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                    Merch &amp; Delivery
+                  </p>
+                  {d.merch_selection ? (
+                    <span className="inline-block rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200">
+                      {d.merch_selection}
+                    </span>
+                  ) : (
+                    <p className="text-xs text-white/35">None</p>
+                  )}
+                </div>
+                {food.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                      Food ({food.length})
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {food.map((f, idx) => (
+                        <span
+                          key={`${f}-${idx}`}
+                          className="rounded-lg border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-200"
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex gap-2.5 border-t border-white/10 bg-black/30 p-4 sm:px-6">
           <button
             onClick={onRescan}
-            className="flex-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-black hover:bg-white transition-colors"
+            className="flex-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.2em] text-black hover:brightness-110 transition"
           >
-            Rescan
+            {result.viewOnly ? 'Scan QR' : 'Scan Next'}
           </button>
           <button
             onClick={onClose}
-            className="flex-1 rounded-full border border-white/15 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-white/70 hover:text-white"
+            className="flex-1 rounded-full border border-white/15 bg-white/[0.03] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.2em] text-white/75 hover:bg-white/10 hover:text-white transition"
           >
             Close
           </button>
