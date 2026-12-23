@@ -304,6 +304,173 @@ export async function POST(req) {
       });
     }
 
+    if (action === 'import_registered') {
+      const mode = body.mode === 'replace' ? 'replace' : 'merge';
+
+      const [{ data: regs, error: regError }, { data: teams, error: teamError }] =
+        await Promise.all([
+          supabase
+            .from('registrations')
+            .select('user_id, email, workshop_ids, details, payment_status')
+            .in('payment_status', ['paid', 'team'])
+            .contains('workshop_ids', [workshopId]),
+          supabase
+            .from('event_teams')
+            .select('leader_user_id, member_codes')
+            .eq('event_id', workshopId),
+        ]);
+
+      if (regError) {
+        return NextResponse.json(
+          { success: false, message: regError.message || 'Failed to fetch enrolled registrations.' },
+          { status: 500 }
+        );
+      }
+      if (teamError) {
+        console.warn('[api/admin/certificates import_registered] event_teams lookup warning:', teamError.message);
+      }
+
+      const userIdSet = new Set();
+      const extraDhnSet = new Set();
+
+      for (const r of regs || []) {
+        if (r?.user_id) userIdSet.add(r.user_id);
+        const detCode = normalizeDhnId(r?.details?.unique_code);
+        if (detCode) extraDhnSet.add(detCode);
+      }
+      for (const t of teams || []) {
+        if (t?.leader_user_id) userIdSet.add(t.leader_user_id);
+        for (const c of Array.isArray(t?.member_codes) ? t.member_codes : []) {
+          const norm = normalizeDhnId(c);
+          if (norm) extraDhnSet.add(norm);
+        }
+      }
+
+      const profileByUserId = new Map();
+      const profileByDhn = new Map();
+
+      const userIds = Array.from(userIdSet);
+      for (let i = 0; i < userIds.length; i += 200) {
+        const slice = userIds.slice(i, i + 200);
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('user_id, unique_code, name, college')
+          .in('user_id', slice);
+        for (const prof of profiles || []) {
+          if (prof.user_id) profileByUserId.set(prof.user_id, prof);
+          const code = normalizeDhnId(prof.unique_code);
+          if (code) profileByDhn.set(code, prof);
+        }
+      }
+
+      const missingDhnLookup = Array.from(extraDhnSet).filter((c) => !profileByDhn.has(c));
+      for (let i = 0; i < missingDhnLookup.length; i += 200) {
+        const slice = missingDhnLookup.slice(i, i + 200);
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('user_id, unique_code, name, college')
+          .in('unique_code', slice);
+        for (const prof of profiles || []) {
+          if (prof.user_id) profileByUserId.set(prof.user_id, prof);
+          const code = normalizeDhnId(prof.unique_code);
+          if (code) profileByDhn.set(code, prof);
+        }
+      }
+
+      const byDhn = new Map();
+      if (mode === 'merge') {
+        for (const p of existing.participants || []) {
+          const id = normalizeDhnId(p.dhnId);
+          if (id) byDhn.set(id, p);
+        }
+      }
+
+      const importedSet = new Set();
+      let skippedMissingDhn = 0;
+
+      for (const r of regs || []) {
+        const prof = r?.user_id ? profileByUserId.get(r.user_id) : null;
+        const dhnId = normalizeDhnId(prof?.unique_code || r?.details?.unique_code);
+        if (!dhnId) {
+          skippedMissingDhn += 1;
+          continue;
+        }
+        const resolvedProf = prof || profileByDhn.get(dhnId) || null;
+        importedSet.add(dhnId);
+        byDhn.set(dhnId, {
+          dhnId,
+          name:
+            String(resolvedProf?.name || r?.details?.name || r?.email || 'Participant').trim() ||
+            'Participant',
+          college: String(resolvedProf?.college || r?.details?.college || '').trim(),
+          certificateId: buildCertificateId(workshopId, dhnId),
+          profileMatched: Boolean(resolvedProf),
+        });
+      }
+
+      for (const code of extraDhnSet) {
+        if (importedSet.has(code)) continue;
+        const prof = profileByDhn.get(code);
+        importedSet.add(code);
+        byDhn.set(code, {
+          dhnId: code,
+          name: String(prof?.name || 'Participant').trim() || 'Participant',
+          college: String(prof?.college || '').trim(),
+          certificateId: buildCertificateId(workshopId, code),
+          profileMatched: Boolean(prof),
+        });
+      }
+
+      if (importedSet.size === 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              skippedMissingDhn > 0
+                ? `Found ${skippedMissingDhn} registration(s), but none had a DHN-ID on their profile yet.`
+                : 'No paid website enrollments found for this workshop yet.',
+          },
+          { status: 404 }
+        );
+      }
+
+      const participants = Array.from(byDhn.values()).sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+      );
+
+      const saved = await saveWorkshopCertificateData(supabase, {
+        ...existing,
+        workshopTitle: workshopTitle || existing.workshopTitle,
+        workshopDate: workshopDate || existing.workshopDate,
+        participants,
+        updatedBy: admin.callsign,
+      });
+
+      await supabase.from('admin_logs').insert({
+        admin_callsign: admin.callsign,
+        admin_name: admin.name || null,
+        action: 'import_registered_certificates',
+        target_user_id: null,
+        target_email: workshopId,
+        changes: {
+          mode,
+          importedCount: importedSet.size,
+          totalParticipants: participants.length,
+          skippedMissingDhn,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        data: saved,
+        meta: {
+          importedCount: importedSet.size,
+          totalParticipants: participants.length,
+          skippedMissingDhn,
+        },
+      });
+    }
+
     if (action === 'add_participant') {
       const dhnId = normalizeDhnId(body.dhnId);
       if (!dhnId) {

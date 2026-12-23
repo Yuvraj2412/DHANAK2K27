@@ -26,6 +26,7 @@ import {
   QrCode,
   FileSpreadsheet,
   Award,
+  ShoppingBag,
 } from 'lucide-react';
 import CertificateManager from './components/CertificateManager';
 import { getPromos, DEFAULT_PROMOS } from '@/lib/promoStore';
@@ -859,6 +860,129 @@ function AdminDashboard({ session, onLogout }) {
     downloadAsExcel(rows, 'accommodation-registrants.xlsx', 'Accommodation');
   };
 
+  const [exportingTeams, setExportingTeams] = useState(false);
+
+  const exportMerch = () => {
+    const merchUsers = users.filter((u) => {
+      const ids = paidIds(u).map(String);
+      return (
+        ids.some((id) => id.startsWith('merch-') || id === 'delivery') ||
+        Boolean((u.merch_selection || '').trim())
+      );
+    });
+    if (merchUsers.length === 0) {
+      pushToast('No merch orders found to export yet.', 'error');
+      return;
+    }
+    const rows = merchUsers.map((u) => {
+      const ids = paidIds(u).map(String);
+      const itemsPaid = Array.isArray(u.registration?.details?.items_paid)
+        ? u.registration.details.items_paid
+        : [];
+      const merchLines = itemsPaid.filter((it) =>
+        String(it?.internal_id || '').startsWith('merch-')
+      );
+      const merchItemsSummary =
+        merchLines.length > 0
+          ? merchLines
+              .map((it) => `${cleanItemTitle(it)} x${Number(it.qty) || 1}`)
+              .join('; ')
+          : ids.filter((id) => id.startsWith('merch-')).join('; ');
+      const totalQty =
+        merchLines.reduce((sum, it) => sum + (Number(it.qty) || 1), 0) ||
+        ids.filter((id) => id.startsWith('merch-')).length;
+      const hasDelivery = ids.includes('delivery');
+      return {
+        Name: u.name || u.registration?.details?.name || '',
+        'DHN-ID': u.unique_code || u.registration?.details?.unique_code || '',
+        Email: u.email || '',
+        Phone: u.phone || u.registration?.details?.phone || '',
+        College: u.college || u.registration?.details?.college || '',
+        City: u.city || u.registration?.details?.city || '',
+        'Merch Items': merchItemsSummary,
+        'Merch Selection / Size': u.merch_selection || '',
+        'Total Merch Qty': totalQty,
+        Delivery: hasDelivery ? 'Yes (Ship)' : 'No (Campus Pickup)',
+        'Shipping Address': u.address || '',
+        'Payment Status': u.registration?.payment_status || '',
+        'Amount Paid': u.registration?.amount ?? 0,
+      };
+    });
+    downloadAsExcel(rows, 'merch-orders.xlsx', 'Merch Orders');
+    pushToast(`Exported ${rows.length} merch order(s) to merch-orders.xlsx`);
+  };
+
+  const exportTeams = async () => {
+    setExportingTeams(true);
+    try {
+      const res = await fetch('/api/admin/team', {
+        headers: adminHeaders(session),
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        pushToast(json.message || 'Failed to load team registrations.', 'error');
+        return;
+      }
+      const teamList = Array.isArray(json.data) ? json.data : [];
+      if (teamList.length === 0) {
+        pushToast('No team registrations found to export yet.', 'error');
+        return;
+      }
+      const nameByCode = json.nameByCode || {};
+      const userByCode = new Map(
+        users
+          .filter((u) => u.unique_code)
+          .map((u) => [String(u.unique_code).trim().toUpperCase(), u])
+      );
+      const countByEvent = new Map();
+
+      const rows = teamList.map((team) => {
+        const eventId = String(team.event_id || '');
+        const eventTitle = findCatalogItem(eventId)?.title || eventId;
+        const teamNo = (countByEvent.get(eventId) || 0) + 1;
+        countByEvent.set(eventId, teamNo);
+
+        const leaderCode = String(team.leader_unique_code || '').trim().toUpperCase();
+        const leaderUser = userByCode.get(leaderCode) || null;
+        const memberCodes = Array.isArray(team.member_codes)
+          ? team.member_codes.map((c) => String(c || '').trim().toUpperCase()).filter(Boolean)
+          : leaderCode
+            ? [leaderCode]
+            : [];
+        const memberDetails = memberCodes
+          .map((c) => {
+            const nm = nameByCode[c] || userByCode.get(c)?.name || '';
+            return nm ? `${nm} (${c})` : c;
+          })
+          .join('; ');
+
+        return {
+          Event: eventTitle,
+          'Event ID': eventId,
+          'Team #': `Team ${teamNo}`,
+          'Leader Name': nameByCode[leaderCode] || leaderUser?.name || '',
+          'Leader DHN-ID': leaderCode,
+          'Leader Email': leaderUser?.email || '',
+          'Leader Phone': leaderUser?.phone || '',
+          'Leader College': leaderUser?.college || '',
+          'Team Size': memberCodes.length,
+          Status: team.confirmed ? 'Confirmed' : 'Draft',
+          'All Member DHN-IDs': memberCodes.join(', '),
+          'All Members (Name & DHN-ID)': memberDetails,
+          'Created At': team.created_at ? new Date(team.created_at).toLocaleString() : '',
+        };
+      });
+
+      downloadAsExcel(rows, 'teams-registrations.xlsx', 'Teams');
+      pushToast(`Exported ${rows.length} team(s) to teams-registrations.xlsx`);
+    } catch (err) {
+      pushToast(err?.message || 'Failed to export teams.', 'error');
+    } finally {
+      setExportingTeams(false);
+    }
+  };
+
   const eventFilterActive = activeFilters.includes('event');
   const workshopFilterActive = activeFilters.includes('workshop');
   const groupMode = eventFilterActive || workshopFilterActive;
@@ -1222,6 +1346,25 @@ function AdminDashboard({ session, onLogout }) {
                 >
                   <BedDouble size={13} />
                   Download Accommodation
+                </button>
+                <button
+                  type="button"
+                  onClick={exportMerch}
+                  title="Download all merchandise orders with size, quantity, delivery status, and shipping address"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-gradient-to-r from-orange-500 to-amber-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 transition-colors hover:border-orange-400 hover:bg-gradient-to-r from-orange-500 to-amber-500/20"
+                >
+                  <ShoppingBag size={13} />
+                  Download Merch
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingTeams}
+                  onClick={exportTeams}
+                  title="Download all registered teams with event, leader contact info, and every team member DHN-ID"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-gradient-to-r from-orange-500 to-amber-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 transition-colors hover:border-orange-400 hover:bg-gradient-to-r from-orange-500 to-amber-500/20 disabled:opacity-50"
+                >
+                  <Users size={13} />
+                  {exportingTeams ? 'Exporting Teams…' : 'Download Teams'}
                 </button>
               </div>
 

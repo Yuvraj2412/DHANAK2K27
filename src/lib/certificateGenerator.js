@@ -189,6 +189,21 @@ export async function renderCustomTemplateCertificate(canvas, options = {}) {
 }
 
 /**
+ * Exports the rendered canvas as raw PNG binary bytes (`Uint8Array`) for ZIP archiving.
+ */
+export async function canvasToPngBytes(canvas) {
+  if (!canvas) throw new Error('Missing canvas element.');
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob((b) => {
+      if (b) resolve(b);
+      else reject(new Error('Failed to encode certificate PNG.'));
+    }, 'image/png', 1.0);
+  });
+  const buf = await blob.arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+/**
  * Downloads the rendered canvas as a high-resolution PNG file.
  */
 export function downloadCanvasAsPNG(canvas, filename = 'certificate.png') {

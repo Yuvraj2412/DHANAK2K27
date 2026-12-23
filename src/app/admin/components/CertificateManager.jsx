@@ -21,14 +21,17 @@ import {
   Save,
   Crosshair,
   AlertCircle,
+  Users,
 } from 'lucide-react';
 import { DHANAK_WORKSHOPS } from '@/lib/dhanakWorkshops';
 import {
   renderCustomTemplateCertificate,
+  canvasToPngBytes,
   downloadCanvasAsPNG,
   printCanvasCertificate,
   DEFAULT_TEMPLATE_LAYOUT,
 } from '@/lib/certificateGenerator';
+import { createZipBlob } from '@/lib/zipBuilder';
 import { downloadAsExcel } from '@/lib/exportExcel';
 
 function normalizeDhnIdClient(raw) {
@@ -106,11 +109,12 @@ export default function CertificateManager({
   const [sampleName, setSampleName] = useState('Aarav Sharma');
   const [sampleCollege, setSampleCollege] = useState('IIST Thiruvananthapuram');
 
-  // Spreadsheet import state
+  // Spreadsheet & website enrollment import state
   const [parsedSheet, setParsedSheet] = useState(null); // { filename, headers, rows }
   const [colMap, setColMap] = useState({ dhnId: '', name: '', college: '' });
   const [importMode, setImportMode] = useState('replace'); // 'replace' | 'merge'
   const [savingRoster, setSavingRoster] = useState(false);
+  const [importingEnrolled, setImportingEnrolled] = useState(false);
 
   // Manual single-row add
   const [manualDhn, setManualDhn] = useState('');
@@ -122,6 +126,7 @@ export default function CertificateManager({
   const [search, setSearch] = useState('');
   const [previewParticipant, setPreviewParticipant] = useState(null);
   const [bulkDownloading, setBulkDownloading] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 });
 
   const calibrationCanvasRef = useRef(null);
   const modalCanvasRef = useRef(null);
@@ -497,6 +502,47 @@ export default function CertificateManager({
     }
   };
 
+  const handleImportEnrolled = async () => {
+    if (!selectedWorkshop) return;
+    const hasExisting = (workshopData?.participants?.length || 0) > 0;
+    const confirmMsg = hasExisting
+      ? `Import all paid website-enrolled participants for "${selectedWorkshop.title}"?\n\nExisting roster rows will be kept and deduplicated by DHN-ID.`
+      : `Import all paid website-enrolled participants for "${selectedWorkshop.title}" directly from Supabase registrations?`;
+    if (!confirm(confirmMsg)) return;
+
+    setImportingEnrolled(true);
+    try {
+      const res = await fetch('/api/admin/certificates', {
+        method: 'POST',
+        headers: buildHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          action: 'import_registered',
+          workshopId: selectedWorkshop.id,
+          workshopTitle: selectedWorkshop.title,
+          workshopDate: selectedWorkshop.event_date,
+          mode: 'merge',
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        pushToast?.(json.message || 'Could not import website enrollments.', 'error');
+        return;
+      }
+      setWorkshopData(json.data);
+      if (json.data?.participants?.length > 0) {
+        setSampleName(json.data.participants[0].name || sampleName);
+        setSampleCollege(json.data.participants[0].college || sampleCollege);
+      }
+      await loadIndex();
+      const skipped = json.meta?.skippedMissingDhn || 0;
+      pushToast?.(
+        `Imported ${json.meta?.importedCount ?? 0} enrolled participant(s) (${json.meta?.totalParticipants ?? json.data.participants.length} total in roster${skipped ? `, ${skipped} skipped without DHN-ID` : ''}).`
+      );
+    } finally {
+      setImportingEnrolled(false);
+    }
+  };
+
   const handleAddManual = async (e) => {
     e.preventDefault();
     const dhnId = normalizeDhnIdClient(manualDhn);
@@ -629,13 +675,21 @@ export default function CertificateManager({
 
   const handleBulkDownload = async () => {
     if (!workshopData?.templateUrl || filteredParticipants.length === 0) return;
-    if (!confirm(`Download PNG certificates for all ${filteredParticipants.length} listed participant(s)?`)) {
+    const total = filteredParticipants.length;
+    if (
+      !confirm(
+        `Generate and download all ${total} certificate PNG(s) as a single ZIP file onto your computer?`
+      )
+    ) {
       return;
     }
     setBulkDownloading(true);
+    setBulkProgress({ done: 0, total });
     try {
       const canvas = hiddenCanvasRef.current || document.createElement('canvas');
-      for (const p of filteredParticipants) {
+      const entries = [];
+      for (let i = 0; i < filteredParticipants.length; i += 1) {
+        const p = filteredParticipants[i];
         await renderCustomTemplateCertificate(canvas, {
           templatePath: workshopData.templatePath,
           templateUrl: workshopData.templateUrl,
@@ -645,12 +699,32 @@ export default function CertificateManager({
           layout: layoutDraft,
           showGuide: false,
         });
-        const safeName = (p.name || p.dhnId).replace(/[^a-zA-Z0-9_-]/g, '_');
-        downloadCanvasAsPNG(canvas, `Certificate_${safeName}_${p.dhnId}.png`);
-        await new Promise((r) => setTimeout(r, 300));
+        const pngBytes = await canvasToPngBytes(canvas);
+        const safeName = (p.name || p.dhnId || 'Participant').replace(/[^a-zA-Z0-9_-]/g, '_');
+        entries.push({
+          name: `Certificate_${safeName}_${p.dhnId}.png`,
+          data: pngBytes,
+        });
+        setBulkProgress({ done: i + 1, total });
+        // Yield briefly so the browser stays responsive and paints progress
+        await new Promise((r) => setTimeout(r, 10));
       }
+
+      const zipBlob = createZipBlob(entries);
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Certificates_${selectedWorkshop?.id || 'workshop'}_${entries.length}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      pushToast?.(`Downloaded ZIP with ${entries.length} certificate(s) to your computer.`);
+    } catch (err) {
+      pushToast?.(err?.message || 'Failed to generate certificate ZIP archive.', 'error');
     } finally {
       setBulkDownloading(false);
+      setBulkProgress({ done: 0, total: 0 });
     }
   };
 
@@ -670,10 +744,12 @@ export default function CertificateManager({
               </h2>
             </div>
             <p className="text-xs text-white/60 leading-relaxed">
-              1) Upload your custom PNG/JPG template &amp; place the name · 2) Upload Google Forms spreadsheet
-              (matched by <span className="text-amber-300 font-mono">DHN-ID</span>) · 3) Click{' '}
+              1) Upload your custom PNG/JPG template &amp; place the name · 2) Import enrolled website
+              participants or upload a spreadsheet (matched by{' '}
+              <span className="text-amber-300 font-mono">DHN-ID</span>) · 3) Download all certificates as a{' '}
+              <span className="text-amber-300 font-semibold">.zip</span> to your PC or click{' '}
               <span className="text-emerald-300 font-semibold">Release</span> so eligible users see it in
-              their Profile &amp; get a homepage notification.
+              their Profile.
             </p>
           </div>
 
@@ -1115,21 +1191,31 @@ export default function CertificateManager({
             )}
           </div>
 
-          {/* ── Step 2: Upload Google Forms Spreadsheet (DHN-ID Matched) ── */}
+          {/* ── Step 2: Participant Roster (Website Enrolled or Spreadsheet) ── */}
           <div className="glass-card rounded-2xl border border-white/10 p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <FileSpreadsheet size={15} className="text-emerald-400" />
-                  Step 2 · Participant Roster (Upload Google Forms Spreadsheet · DHN-ID Matched)
+                  Step 2 · Participant Roster (Website Enrolled or Spreadsheet · DHN-ID Matched)
                 </h3>
                 <p className="text-xs text-white/50 mt-0.5">
-                  Upload your Google Forms/Sheets export (<span className="font-mono text-white/70">.xlsx</span>{' '}
-                  or <span className="font-mono text-white/70">.csv</span>). Rows match users&apos; Profile
-                  accounts strictly by <span className="font-mono text-amber-300">DHN-ID</span>.
+                  Import participants who already registered for this workshop on the website, or upload a
+                  spreadsheet (<span className="font-mono text-white/70">.xlsx</span> /{' '}
+                  <span className="font-mono text-white/70">.csv</span>). Matched strictly by{' '}
+                  <span className="font-mono text-amber-300">DHN-ID</span>.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={importingEnrolled}
+                  onClick={handleImportEnrolled}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+                >
+                  <Users size={14} />
+                  {importingEnrolled ? 'Importing Enrolled…' : 'Import Website Enrolled'}
+                </button>
                 <input
                   ref={sheetInputRef}
                   type="file"
@@ -1153,17 +1239,19 @@ export default function CertificateManager({
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white/80 hover:text-white"
                     >
                       <FileSpreadsheet size={13} className="text-emerald-400" />
-                      Export
+                      Export Excel
                     </button>
                     {workshopData?.templateUrl && (
                       <button
                         type="button"
                         disabled={bulkDownloading}
                         onClick={handleBulkDownload}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-orange-500/20 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-orange-500/25 disabled:opacity-50"
                       >
                         <Download size={13} />
-                        {bulkDownloading ? 'Downloading…' : `Bulk PNG (${filteredParticipants.length})`}
+                        {bulkDownloading
+                          ? `Packing ZIP (${bulkProgress.done}/${bulkProgress.total})…`
+                          : `Download All (.zip · ${filteredParticipants.length})`}
                       </button>
                     )}
                   </>
