@@ -192,7 +192,8 @@ export default function WorkshopDetailPage() {
   }, [isRegistered, card, user?.id]);
 
   const { remaining } = useCapacity();
-  const isClosed = !isRegistered && remaining(card) <= 0;
+  const isClosed =
+    !isRegistered && (Boolean(card?.registrationClosed) || remaining(card) <= 0);
 
   const playClick = useSound("/sounds/click.wav", 0.1, 0.08);
 
@@ -739,8 +740,18 @@ export default function WorkshopDetailPage() {
                     </div>
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                      isClosed
+                        ? "bg-red-500/15 text-red-300 border-red-500/35"
+                        : "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isClosed ? "bg-red-400" : "bg-emerald-400 animate-pulse"
+                      }`}
+                    />
                     {isClosed ? "Closed" : "Open"}
                   </span>
                 </div>

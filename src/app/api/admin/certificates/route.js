@@ -369,6 +369,18 @@ export async function POST(req) {
     if (action === 'set_release') {
       const release = Boolean(body.isReleased);
       if (release) {
+        if (existing.isReleased) {
+          const byText = existing.updatedBy ? ` by ${existing.updatedBy}` : '';
+          return NextResponse.json(
+            {
+              success: false,
+              alreadyReleased: true,
+              data: existing,
+              message: `Certificates for "${existing.workshopTitle || workshopId}" were already released${byText}. Hold / Unrelease first if you intentionally need to re-release.`,
+            },
+            { status: 409 }
+          );
+        }
         if (!existing.templateUrl) {
           return NextResponse.json(
             { success: false, message: 'Upload a custom certificate template image before releasing.' },

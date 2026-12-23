@@ -10,7 +10,7 @@ const WORKSHOP_COORDINATORS = [
 export const DHANAK_WORKSHOPS = [
   {
     id: 'basic-uav-tech',
-    ticketId: 4001,
+    ticketId: 3626,
     title: 'Basic UAV Technology and Careers in the UAV Domain',
     subtitle: 'Organized by P.E.G.A.S.U.S. (UAV Club, IIST) · Drone Physics, CubePilot & Aerospace Careers',
     clubName: 'P.E.G.A.S.U.S. — Autonomous Systems and UAV Club, IIST',
@@ -69,7 +69,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'advance-uav-remote-sensing',
-    ticketId: 4004,
+    ticketId: 3625,
     title: 'Advanced UAV Technology and Basics of Remote Sensing',
     subtitle: 'Organized by P.E.G.A.S.U.S. (UAV Club, IIST) · Custom Drone Design, Autopilot Tuning & Applied Remote Sensing',
     clubName: 'P.E.G.A.S.U.S. — Autonomous Systems and UAV Club, IIST',
@@ -128,7 +128,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'launch-vehicle',
-    ticketId: 4006,
+    ticketId: 3627,
     title: 'LIFTOFF — Launch Vehicle Workshop',
     subtitle: 'Organized by VIHAAN (Rocketry Club, IIST) · High-Powered Rocketry, Propulsion, Telemetry & Mission Design',
     clubName: 'VIHAAN — Rocketry Club of IIST',
@@ -195,7 +195,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'cubesat-design',
-    ticketId: 4007,
+    ticketId: 3628,
     title: 'CubeSat Workshop',
     subtitle: 'Hosted with SSPACE (Small-Spacecraft Systems & Payload Centre, IIST) · Satellite Architecture, Subsystems & Mission Workflow',
     clubName: 'SSPACE — Small-Spacecraft Systems and Payload Centre, IIST',
@@ -258,7 +258,8 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'rovervision-ai',
-    ticketId: 4002,
+    ticketId: null,
+    registrationClosed: true,
     title: 'Vision-Based Rover Autonomy: From Vision to Navigation',
     subtitle: 'Organized by JeevYantra (Robotics Club, IIST) · Computer Vision & Pathfinding for Planetary Rovers',
     clubName: 'JeevYantra — The Robotics Club of IIST',
@@ -332,7 +333,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'deepspace-rl',
-    ticketId: 4005,
+    ticketId: 3629,
     title: 'Autonomous Control Through Reinforcement Learning',
     subtitle: 'Organized by JeevYantra (Robotics Club, IIST) · Tabular Q-Learning, Deep RL (PPO) & Lunar Lander Control',
     clubName: 'JeevYantra — The Robotics Club of IIST',
@@ -406,7 +407,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'handwriting-deciphering',
-    ticketId: 4008,
+    ticketId: 3630,
     title: 'Neural Networks from Scratch: Deciphering Handwriting',
     subtitle: 'Organized by RIVAL-CAP, IIST · Two-Day End-to-End MNIST & PyTorch Handwritten-Digit Recognition Workshop',
     clubName: 'RIVAL-CAP — AI Research, Open-Source & Competitive Programming Community, IIST',
@@ -477,7 +478,7 @@ export const DHANAK_WORKSHOPS = [
   },
   {
     id: 'visual-novel-writing',
-    ticketId: 4003,
+    ticketId: 3631,
     title: 'Novel Architecture and Visual Novel Writing',
     subtitle: 'Organized by Sarovar (Literature Club, IIST) · Narrative Architecture, Character Psychology, Visual Novels & Story Competition',
     clubName: 'Sarovar — The Literature Club of IIST',

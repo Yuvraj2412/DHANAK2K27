@@ -579,6 +579,10 @@ export default function CertificateManager({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
+        if (json.alreadyReleased && json.data) {
+          setWorkshopData(json.data);
+          await loadIndex();
+        }
         pushToast?.(json.message || 'Could not update release status.', 'error');
         return;
       }
@@ -742,7 +746,8 @@ export default function CertificateManager({
                     {workshopData?.releasedAt
                       ? ` · Released ${new Date(workshopData.releasedAt).toLocaleString()}`
                       : ''}
-                    . Eligible users see it in their Profile &amp; receive the homepage notification.
+                    {workshopData?.updatedBy ? ` by ${workshopData.updatedBy}` : ''}.
+                    Eligible users see it in their Profile &amp; receive the homepage notification.
                   </>
                 ) : canRelease ? (
                   <>

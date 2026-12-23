@@ -181,20 +181,51 @@ export default function WorkshopPage() {
               {WORKSHOP_COMBOS.map((combo) => (
                 <div
                   key={combo.id}
-                  className="rounded-xl border border-amber-500/25 bg-black/40 p-3 flex flex-col justify-between"
+                  className={`rounded-xl border p-3 flex flex-col justify-between ${
+                    combo.closed
+                      ? "border-red-500/25 bg-black/30 opacity-65"
+                      : "border-amber-500/25 bg-black/40"
+                  }`}
                 >
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                      {combo.name}
-                    </p>
-                    <p className="text-[11px] text-white/75 mt-0.5 leading-snug">
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        className={`text-xs font-bold uppercase tracking-wider ${
+                          combo.closed
+                            ? "text-white/50 line-through decoration-red-400/90 decoration-2"
+                            : "text-amber-300"
+                        }`}
+                      >
+                        {combo.name}
+                      </p>
+                      {combo.closed && (
+                        <span className="shrink-0 rounded-full border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider text-red-300">
+                          Closed
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-[11px] mt-0.5 leading-snug ${
+                        combo.closed ? "text-white/45 line-through decoration-red-400/70" : "text-white/75"
+                      }`}
+                    >
                       {combo.description}
                     </p>
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-base font-black text-white">₹{combo.comboPrice}</span>
+                    <span
+                      className={`text-base font-black ${
+                        combo.closed ? "text-white/45 line-through decoration-red-400/90 decoration-2" : "text-white"
+                      }`}
+                    >
+                      ₹{combo.comboPrice}
+                    </span>
                     <span className="text-xs text-white/40 line-through">₹{combo.originalPrice}</span>
-                    <span className="text-[10px] font-mono text-emerald-400">Save ₹{combo.savings}</span>
+                    {combo.closed ? (
+                      <span className="text-[10px] font-mono text-red-400">Unavailable</span>
+                    ) : (
+                      <span className="text-[10px] font-mono text-emerald-400">Save ₹{combo.savings}</span>
+                    )}
                   </div>
                 </div>
               ))}

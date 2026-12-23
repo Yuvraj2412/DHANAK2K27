@@ -9,8 +9,8 @@ function parseCost(raw) {
 }
 
 const DEFAULT_TICKETS = {
-  'merch-tshirt': { ticketId: 3183, cost: 799 },
-  delivery: { ticketId: 3179, cost: 50 },
+  'merch-tshirt': { ticketId: 3634, cost: 799 },
+  delivery: { ticketId: 3635, cost: 50 },
 };
 
 async function loadAll(forceRefresh = false) {

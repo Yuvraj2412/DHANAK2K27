@@ -73,9 +73,15 @@ export default function LavaWorkshopTile({ workshop, href }) {
           <span className="inline-flex items-center justify-center rounded-lg border border-white/20 bg-white/10 group-hover:border-amber-400/60 group-hover:bg-amber-500 group-hover:text-zinc-950 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-white backdrop-blur-sm transition-all duration-200 shrink-0">
             View
           </span>
-          <span className="text-[11px] text-white/70 truncate">
-            {workshop.eventDate || "Registrations welcome"}
-          </span>
+          {workshop.registrationClosed ? (
+            <span className="text-[11px] font-semibold text-red-400 truncate">
+              Registrations Closed
+            </span>
+          ) : (
+            <span className="text-[11px] text-white/70 truncate">
+              {workshop.eventDate || "Registrations welcome"}
+            </span>
+          )}
         </div>
       </div>
     </Link>

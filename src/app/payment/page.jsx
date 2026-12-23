@@ -37,6 +37,7 @@ import {
   startTiqrCheckout,
 } from '@/lib/checkout';
 import { calculateCartPricing } from '@/lib/workshopCombos';
+import { isTestItemId } from '@/lib/testingItems';
 import TeamRosterBuilder from '../components/TeamRosterBuilder';
 
 function formatCountdown(ms) {
@@ -240,9 +241,12 @@ function TiqrCheckoutReviewPage() {
   const totalAmount = pricing.finalTotal;
 
   // Guard against paying again for an item already confirmed on this account
+  // (sandbox test-* items are exempt so admins can run repeated test checkouts)
   const alreadyOwnedItems = useMemo(() => {
     if (!registeredIds || registeredIds.size === 0) return [];
-    return normalizedDisplayItems.filter((item) => registeredIds.has(item.id));
+    return normalizedDisplayItems.filter(
+      (item) => !isTestItemId(item.id) && registeredIds.has(item.id)
+    );
   }, [normalizedDisplayItems, registeredIds]);
 
   const attendeeDetails = useMemo(
@@ -513,7 +517,8 @@ function TiqrCheckoutReviewPage() {
                     const qty = Number(item.qty) || 1;
                     const unit =
                       typeof item.unitPrice === 'number' ? item.unitPrice : 0;
-                    const owned = registeredIds?.has(item.id);
+                    const owned = !isTestItemId(item.id) && registeredIds?.has(item.id);
+                    const lineAmount = Math.round(unit * qty * 100) / 100;
                     return (
                       <div
                         key={item.key || item.id || idx}
@@ -530,7 +535,7 @@ function TiqrCheckoutReviewPage() {
                           </p>
                         </div>
                         <span className="text-xs font-bold font-mono text-amber-300 shrink-0">
-                          ₹{unit * qty}
+                          ₹{lineAmount}
                         </span>
                       </div>
                     );

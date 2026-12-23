@@ -57,6 +57,7 @@ export const NAV_LINKS = [
   { label: 'ACCOMMODATION', path: '/accommodation' },
   { label: 'SPONSORS',      path: '/sponsors' },
   { label: 'CONTACT US',    path: '/contact-us' },
+  { label: 'TESTING',       path: '/testing' },
 ];
 
 /** Main festival days (Flagship Main Events) */

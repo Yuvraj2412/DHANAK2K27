@@ -1,6 +1,7 @@
 import { DHANAK_WORKSHOPS } from './dhanakWorkshops';
 import { DHANAK_EVENTS } from './dhanakEvents';
 import { WORKSHOP_COMBOS } from './workshopCombos';
+import { TEST_CATALOG_META } from './testingItems';
 import { MERCH_ITEMS } from '@/app/accommodation/merchData';
 import {
   isMailerConfigured,
@@ -92,6 +93,15 @@ function resolveStaticCatalogMeta(id) {
     return {
       title: 'Delivery Fee',
       subtitle: 'Merchandise Shipping & Handling',
+      image: DEFAULT_FALLBACK_IMAGE,
+    };
+  }
+
+  const testMeta = TEST_CATALOG_META[id];
+  if (testMeta) {
+    return {
+      title: testMeta.title,
+      subtitle: testMeta.subtitle,
       image: DEFAULT_FALLBACK_IMAGE,
     };
   }

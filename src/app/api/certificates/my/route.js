@@ -73,12 +73,17 @@ export async function GET(req) {
     );
 
     const certificates = [];
+    const seenKeys = new Set();
     for (const ws of workshopRecords) {
       if (!ws || !ws.isReleased || !ws.templateUrl) continue;
       const match = (ws.participants || []).find(
         (p) => normalizeDhnId(p.dhnId) === userDhnId
       );
       if (!match) continue;
+
+      const dedupKey = `${ws.workshopId}::${match.certificateId || userDhnId}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
 
       certificates.push({
         workshopId: ws.workshopId,

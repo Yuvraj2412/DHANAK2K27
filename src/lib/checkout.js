@@ -226,9 +226,18 @@ function extractTiqrErrorMessage(data, bookings = [], status = 0) {
  * @param {{ name:string, email:string, phone:string, college?:string, college_id?:string, aadhaar_number?:string, city?:string, gender?:string, userId?:string, unique_code?:string }} details
  * @param {object|null} [teams]
  */
+const CLOSED_WORKSHOP_IDS = new Set(['rovervision-ai']);
+
 export async function startTiqrCheckout(cartItems, details, teams = null) {
   if (!Array.isArray(cartItems) || cartItems.length === 0) {
     throw new Error('Your cart is empty. Add at least one item before paying.');
+  }
+
+  const closedItem = cartItems.find((i) => CLOSED_WORKSHOP_IDS.has(i?.id));
+  if (closedItem) {
+    throw new Error(
+      `Registrations for ${closedItem.title || 'this workshop'} are closed. Please remove it from your cart before proceeding.`
+    );
   }
 
   const cleanEmail = String(details?.email || '').trim().toLowerCase();
@@ -281,7 +290,11 @@ export async function startTiqrCheckout(cartItems, details, teams = null) {
   const missingTicketTitles = [];
 
   for (const combo of pricing.appliedCombos || []) {
-    const comboTicketId = normalizeTicketId(ticketMap[combo.id]);
+    const comboTicketId =
+      normalizeTicketId(ticketMap[combo.id]) ??
+      (combo.comboPrice != null
+        ? normalizeTicketId(ticketMap[`basic-combo-${combo.comboPrice}`])
+        : null);
     if (comboTicketId && Array.isArray(combo.workshopIds) && combo.workshopIds.length > 0) {
       combo.workshopIds.forEach((wid) => bundledWorkshopIds.add(wid));
       bookings.push({
