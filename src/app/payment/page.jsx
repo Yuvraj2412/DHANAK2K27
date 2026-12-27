@@ -62,8 +62,8 @@ export default function PaymentGatewayPage() {
 
 function PaymentSkeleton() {
   return (
-    <div className="min-h-screen bg-[#0B0D10] flex items-center justify-center text-white">
-      <p className="text-sm text-white/50">Loading checkout…</p>
+    <div className="min-h-screen bg-[#0C0A09] flex items-center justify-center text-white">
+      <p className="text-sm text-white/80">Loading checkout…</p>
     </div>
   );
 }
@@ -389,11 +389,11 @@ function TiqrCheckoutReviewPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-white pt-28 pb-24 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#0C0A09] text-white pt-28 sm:pt-36 pb-24 px-4 sm:px-6">
       <div className="mx-auto max-w-3xl">
         <Link
           href="/cart"
-          className="inline-flex items-center gap-1.5 text-sm text-white/55 hover:text-white transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-white/85 hover:text-orange-400 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to cart
@@ -404,29 +404,29 @@ function TiqrCheckoutReviewPage() {
           <div
             className={`mt-6 rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
               isSessionExpired
-                ? 'border-red-500/30 bg-red-500/[0.06]'
-                : 'border-amber-500/30 bg-amber-500/[0.06]'
+                ? 'border-red-400/50 bg-red-500/10'
+                : 'border-amber-400/50 bg-amber-500/10'
             }`}
           >
             <div className="flex items-start gap-3">
               <Clock
                 className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  isSessionExpired ? 'text-red-400' : 'text-amber-400'
+                  isSessionExpired ? 'text-red-300' : 'text-amber-300'
                 }`}
               />
               <div className="space-y-1">
-                <p className="text-sm font-medium text-white">
+                <p className="text-sm font-semibold text-white">
                   {isSessionExpired
                     ? 'Your previous payment session has expired'
                     : `You have a payment in progress (${formatCountdown(remainingMs)} remaining)`}
                 </p>
-                <p className="text-sm text-white/60 leading-relaxed">
+                <p className="text-sm text-white/85 leading-relaxed">
                   {isSessionExpired
                     ? "If you completed the payment, check its status before trying again. We also check automatically before starting a new payment, so you won't be charged twice."
                     : "Resume your payment, or check its status if you've already paid."}
                 </p>
                 {pendingNotice && (
-                  <p className="text-sm text-amber-200/90 pt-1">{pendingNotice}</p>
+                  <p className="text-sm font-medium text-amber-200 pt-1">{pendingNotice}</p>
                 )}
               </div>
             </div>
@@ -435,7 +435,7 @@ function TiqrCheckoutReviewPage() {
               {!isSessionExpired && pendingBooking.paymentUrl && (
                 <a
                   href={pendingBooking.paymentUrl}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-white px-3.5 py-2 text-sm font-medium text-black hover:bg-white/90 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-white px-3.5 py-2 text-sm font-semibold text-black hover:bg-white/90 transition-colors"
                 >
                   Resume payment
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -445,7 +445,7 @@ function TiqrCheckoutReviewPage() {
                 type="button"
                 onClick={() => verifyPendingBooking(pendingBooking.uid)}
                 disabled={checkingPending}
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3.5 py-2 text-sm font-medium text-white hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/[0.06] px-3.5 py-2 text-sm font-medium text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${checkingPending ? 'animate-spin' : ''}`}
@@ -457,15 +457,15 @@ function TiqrCheckoutReviewPage() {
         )}
 
         {normalizedDisplayItems.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-white/10 bg-[#121418] p-12 text-center space-y-4">
-            <p className="text-white/65 text-sm">Your checkout is empty.</p>
+          <div className="mt-6 rounded-xl border border-white/20 bg-[#161922] p-12 text-center space-y-4">
+            <p className="text-white/85 text-sm">Your checkout is empty.</p>
             <div className="flex items-center justify-center gap-4">
               <Link href="/cart" className="btn-primary">
                 Go to Cart
               </Link>
               <Link
                 href="/workshop"
-                className="text-sm text-orange-400 hover:underline"
+                className="text-sm font-medium text-orange-400 hover:underline"
               >
                 Browse workshops
               </Link>
@@ -481,89 +481,89 @@ function TiqrCheckoutReviewPage() {
             />
 
             {/* Bill */}
-            <article className="overflow-hidden rounded-xl border border-white/10 bg-[#121418] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)]">
-              <div className="h-1 bg-gradient-to-r from-orange-500 to-amber-400" />
+            <article className="overflow-hidden rounded-xl border border-white/20 bg-[#161922] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.85)]">
+              <div className="h-1.5 bg-gradient-to-r from-orange-500 to-amber-400" />
 
               {/* Bill header */}
-              <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 px-6 sm:px-10 pt-8 pb-7">
-                <div className="flex items-center gap-3">
+              <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 bg-white/[0.03] px-6 sm:px-10 pt-8 pb-7">
+                <div className="flex items-center gap-3.5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/assets/dhanak-logo.png"
                     alt="Dhanak 2027"
-                    className="h-12 w-12 object-contain"
+                    className="h-14 w-14 object-contain"
                   />
                   <div>
-                    <p className="text-lg font-semibold tracking-wide">Dhanak 2027</p>
-                    <p className="text-sm text-white/50">
+                    <p className="text-lg font-semibold tracking-wide text-white">Dhanak 2027</p>
+                    <p className="text-sm text-white/75">
                       Indian Institute of Space Science and Technology
                     </p>
                   </div>
                 </div>
                 <div className="sm:text-right">
-                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">
                     Order Summary
                   </p>
-                  <dl className="mt-2 space-y-1 text-sm">
+                  <dl className="mt-2.5 space-y-1 text-sm">
                     <div className="flex sm:justify-end gap-3">
-                      <dt className="text-white/45">Date</dt>
-                      <dd className="text-white tabular-nums">{billDate}</dd>
+                      <dt className="text-white/70">Date</dt>
+                      <dd className="text-white font-medium tabular-nums">{billDate}</dd>
                     </div>
                     {attendeeDetails.unique_code && (
                       <div className="flex sm:justify-end gap-3">
-                        <dt className="text-white/45">Dhanak ID</dt>
-                        <dd className="text-white font-mono">
+                        <dt className="text-white/70">Dhanak ID</dt>
+                        <dd className="text-white font-mono font-medium">
                           {attendeeDetails.unique_code}
                         </dd>
                       </div>
                     )}
                     <div className="flex sm:justify-end gap-3">
-                      <dt className="text-white/45">Status</dt>
-                      <dd className="text-amber-400">Awaiting payment</dd>
+                      <dt className="text-white/70">Status</dt>
+                      <dd className="font-medium text-amber-400">Awaiting payment</dd>
                     </div>
                   </dl>
                 </div>
               </header>
 
               {/* Billed to */}
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-white/10 px-6 sm:px-10 py-6">
+              <section className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-white/15 px-6 sm:px-10 py-6">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">
                     Billed to
                   </p>
-                  <p className="mt-2 text-sm font-medium text-white truncate">
+                  <p className="mt-2 text-sm font-semibold text-white truncate">
                     {attendeeDetails.name || '—'}
                   </p>
                   {attendeeDetails.college && (
-                    <p className="mt-0.5 text-sm text-white/60 truncate">
+                    <p className="mt-0.5 text-sm text-white/80 truncate">
                       {attendeeDetails.college}
                     </p>
                   )}
                 </div>
                 <div className="min-w-0 sm:text-right">
-                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">
                     Contact
                   </p>
-                  <p className="mt-2 text-sm text-white/80 truncate">
+                  <p className="mt-2 text-sm font-medium text-white truncate">
                     {attendeeDetails.email || '—'}
                   </p>
-                  <p className="mt-0.5 text-sm text-white/60 tabular-nums">
+                  <p className="mt-0.5 text-sm text-white/80 tabular-nums">
                     {attendeeDetails.phone || '—'}
                   </p>
                 </div>
               </section>
 
               {/* Line items */}
-              <section className="border-t border-white/10 px-6 sm:px-10 py-6">
+              <section className="border-t border-white/15 px-6 sm:px-10 py-6">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-white/15 text-left text-xs uppercase tracking-[0.12em] text-white/45">
-                        <th className="py-3 pr-3 font-medium w-8">#</th>
-                        <th className="py-3 pr-3 font-medium">Description</th>
-                        <th className="py-3 px-3 font-medium text-center">Qty</th>
-                        <th className="py-3 px-3 font-medium text-right">Rate</th>
-                        <th className="py-3 pl-3 font-medium text-right">Amount</th>
+                      <tr className="border-b border-white/20 bg-white/[0.04] text-left text-xs uppercase tracking-[0.12em] text-white/80">
+                        <th className="py-3 pl-2 pr-3 font-semibold w-8">#</th>
+                        <th className="py-3 pr-3 font-semibold">Description</th>
+                        <th className="py-3 px-3 font-semibold text-center">Qty</th>
+                        <th className="py-3 px-3 font-semibold text-right">Rate</th>
+                        <th className="py-3 pl-3 pr-2 font-semibold text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -575,32 +575,32 @@ function TiqrCheckoutReviewPage() {
                         return (
                           <tr
                             key={item.key || item.id || idx}
-                            className="border-b border-white/[0.06] align-top"
+                            className="border-b border-white/15 align-top"
                           >
-                            <td className="py-4 pr-3 text-white/45 tabular-nums">
+                            <td className="py-4 pl-2 pr-3 text-white/75 tabular-nums">
                               {idx + 1}
                             </td>
                             <td className="py-4 pr-3">
-                              <p className="text-white">{item.title || item.id}</p>
+                              <p className="font-medium text-white">{item.title || item.id}</p>
                               {(item.kind || owned) && (
-                                <p className="mt-0.5 text-xs text-white/45">
+                                <p className="mt-0.5 text-xs text-white/70">
                                   {item.kind
                                     ? `${item.kind.charAt(0).toUpperCase()}${item.kind.slice(1)}`
                                     : ''}
                                   {item.kind && owned ? ' · ' : ''}
                                   {owned ? (
-                                    <span className="text-amber-400">Already registered</span>
+                                    <span className="font-medium text-amber-300">Already registered</span>
                                   ) : null}
                                 </p>
                               )}
                             </td>
-                            <td className="py-4 px-3 text-center text-white/80 tabular-nums">
+                            <td className="py-4 px-3 text-center text-white/90 tabular-nums">
                               {qty}
                             </td>
-                            <td className="py-4 px-3 text-right text-white/80 tabular-nums whitespace-nowrap">
+                            <td className="py-4 px-3 text-right text-white/90 tabular-nums whitespace-nowrap">
                               {formatINR(unit)}
                             </td>
-                            <td className="py-4 pl-3 text-right text-white tabular-nums whitespace-nowrap">
+                            <td className="py-4 pl-3 pr-2 text-right font-medium text-white tabular-nums whitespace-nowrap">
                               {formatINR(unit * qty)}
                             </td>
                           </tr>
@@ -613,30 +613,30 @@ function TiqrCheckoutReviewPage() {
                 {/* Totals */}
                 <div className="mt-5 flex justify-end">
                   <dl className="w-full sm:w-72 space-y-2.5 text-sm">
-                    <div className="flex justify-between text-white/65">
+                    <div className="flex justify-between text-white/85">
                       <dt>Subtotal</dt>
-                      <dd className="tabular-nums">
+                      <dd className="tabular-nums font-medium">
                         {formatINR(pricing.originalSubtotal)}
                       </dd>
                     </div>
                     {pricing.appliedCombos.map((combo) => (
                       <div
                         key={combo.id}
-                        className="flex justify-between gap-3 text-emerald-400"
+                        className="flex justify-between gap-3 text-emerald-300"
                       >
                         <dt className="truncate">{combo.name}</dt>
-                        <dd className="shrink-0 tabular-nums">
+                        <dd className="shrink-0 tabular-nums font-medium">
                           −{formatINR(combo.savings)}
                         </dd>
                       </div>
                     ))}
-                    <div className="flex justify-between items-baseline border-t border-white/15 pt-3">
-                      <dt className="font-medium text-white">Total payable</dt>
-                      <dd className="text-xl font-semibold text-orange-400 tabular-nums">
+                    <div className="flex justify-between items-baseline border-t border-white/25 pt-3">
+                      <dt className="font-semibold text-white">Total payable</dt>
+                      <dd className="text-xl font-bold text-orange-400 tabular-nums">
                         {formatINR(totalAmount)}
                       </dd>
                     </div>
-                    <p className="text-right text-xs text-white/40">
+                    <p className="text-right text-xs text-white/70">
                       Inclusive of all charges
                     </p>
                   </dl>
@@ -644,11 +644,11 @@ function TiqrCheckoutReviewPage() {
               </section>
 
               {/* Payment */}
-              <footer className="border-t border-dashed border-white/15 bg-white/[0.015] px-6 sm:px-10 py-7 space-y-5">
+              <footer className="border-t border-dashed border-white/25 bg-white/[0.04] px-6 sm:px-10 py-7 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-medium text-white">Payment</p>
-                    <p className="mt-1 text-sm text-white/55 leading-relaxed max-w-md">
+                    <p className="text-sm font-semibold text-white">Payment</p>
+                    <p className="mt-1 text-sm text-white/80 leading-relaxed max-w-md">
                       You&apos;ll be redirected to TiQR Events, our ticketing partner.
                       Please complete the payment within 5 minutes. Your pass is
                       issued automatically once payment is confirmed.
@@ -663,9 +663,9 @@ function TiqrCheckoutReviewPage() {
                     ].map(({ icon: Icon, label }) => (
                       <span
                         key={label}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-white/70"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/[0.06] px-2.5 py-1.5 text-xs font-medium text-white/90"
                       >
-                        <Icon className="h-3.5 w-3.5 text-white/45" />
+                        <Icon className="h-3.5 w-3.5 text-amber-300" />
                         {label}
                       </span>
                     ))}
@@ -673,9 +673,9 @@ function TiqrCheckoutReviewPage() {
                 </div>
 
                 {alreadyOwnedItems.length > 0 && (
-                  <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
-                    <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                    <p className="text-amber-100/85 leading-relaxed">
+                  <div className="rounded-md border border-amber-400/50 bg-amber-500/15 p-3.5 flex items-start gap-2.5 text-sm">
+                    <AlertCircle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+                    <p className="text-amber-100 leading-relaxed">
                       You&apos;re already registered for{' '}
                       {alreadyOwnedItems.map((i) => i.title || i.id).join(', ')}.
                       Remove it from your cart to avoid paying twice.
@@ -684,9 +684,9 @@ function TiqrCheckoutReviewPage() {
                 )}
 
                 {errorBanner && (
-                  <div className="rounded-md border border-red-500/30 bg-red-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
-                    <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-                    <p className="text-red-100/85 leading-relaxed">{errorBanner}</p>
+                  <div className="rounded-md border border-red-400/50 bg-red-500/15 p-3.5 flex items-start gap-2.5 text-sm">
+                    <AlertCircle className="h-4 w-4 text-red-300 shrink-0 mt-0.5" />
+                    <p className="text-red-100 leading-relaxed">{errorBanner}</p>
                   </div>
                 )}
 
@@ -719,32 +719,32 @@ function TiqrCheckoutReviewPage() {
                   )}
                 </button>
 
-                <p className="text-center text-xs text-white/40 leading-relaxed">
+                <p className="text-center text-xs text-white/70 leading-relaxed">
                   By continuing, you agree to our{' '}
                   <Link
                     href="/terms-and-conditions"
-                    className="text-white/60 underline-offset-2 hover:underline"
+                    className="text-white/90 underline underline-offset-2 hover:text-amber-300"
                   >
                     Terms
                   </Link>
                   ,{' '}
                   <Link
                     href="/privacy-policy"
-                    className="text-white/60 underline-offset-2 hover:underline"
+                    className="text-white/90 underline underline-offset-2 hover:text-amber-300"
                   >
                     Privacy
                   </Link>
                   ,{' '}
                   <Link
                     href="/refund-policy"
-                    className="text-white/60 underline-offset-2 hover:underline"
+                    className="text-white/90 underline underline-offset-2 hover:text-amber-300"
                   >
                     Refund
                   </Link>{' '}
                   and{' '}
                   <Link
                     href="/shipping-policy"
-                    className="text-white/60 underline-offset-2 hover:underline"
+                    className="text-white/90 underline underline-offset-2 hover:text-amber-300"
                   >
                     Delivery
                   </Link>{' '}
@@ -753,8 +753,8 @@ function TiqrCheckoutReviewPage() {
               </footer>
             </article>
 
-            <p className="flex items-center justify-center gap-1.5 text-xs text-white/40">
-              <Lock className="h-3.5 w-3.5" />
+            <p className="flex items-center justify-center gap-1.5 text-xs text-white/75">
+              <Lock className="h-3.5 w-3.5 text-white/75" />
               Payments are securely processed by TiQR Events
             </p>
           </div>
