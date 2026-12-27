@@ -382,38 +382,27 @@ function TiqrCheckoutReviewPage() {
   const ctaDisabled =
     processing || !teamState.isAllTeamsValid || alreadyOwnedItems.length > 0;
 
+  const billDate = new Date().toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-white pt-24 pb-20 px-4 sm:px-6">
-      <div className="mx-auto max-w-5xl">
-        {/* Header */}
-        <div className="mb-8">
-          <Link
-            href="/cart"
-            className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to cart
-          </Link>
-          <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-                Checkout
-              </h1>
-              <p className="mt-1 text-sm text-white/55">
-                Review your order before continuing to payment.
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-1.5 text-xs text-white/45">
-              <Lock className="h-3.5 w-3.5" />
-              <span>Secure checkout by TiQR Events</span>
-            </div>
-          </div>
-        </div>
+    <div className="min-h-screen bg-[#0B0D10] text-white pt-28 pb-24 px-4 sm:px-6">
+      <div className="mx-auto max-w-3xl">
+        <Link
+          href="/cart"
+          className="inline-flex items-center gap-1.5 text-sm text-white/55 hover:text-white transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to cart
+        </Link>
 
         {/* Pending payment session */}
         {hasPendingSession && (
           <div
-            className={`mb-6 rounded-lg border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            className={`mt-6 rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
               isSessionExpired
                 ? 'border-red-500/30 bg-red-500/[0.06]'
                 : 'border-amber-500/30 bg-amber-500/[0.06]'
@@ -468,7 +457,7 @@ function TiqrCheckoutReviewPage() {
         )}
 
         {normalizedDisplayItems.length === 0 ? (
-          <div className="rounded-lg border border-white/10 bg-white/[0.02] p-10 text-center space-y-4">
+          <div className="mt-6 rounded-xl border border-white/10 bg-[#121418] p-12 text-center space-y-4">
             <p className="text-white/65 text-sm">Your checkout is empty.</p>
             <div className="flex items-center justify-center gap-4">
               <Link href="/cart" className="btn-primary">
@@ -483,236 +472,291 @@ function TiqrCheckoutReviewPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left column: team roster, contact details, payment info */}
-            <div className="lg:col-span-7 space-y-6">
-              <TeamRosterBuilder
-                items={normalizedDisplayItems}
-                leaderCode={attendeeDetails.unique_code || 'YOU'}
-                leaderName={attendeeDetails.name}
-                onChange={setTeamState}
-              />
+          <div className="mt-6 space-y-6">
+            <TeamRosterBuilder
+              items={normalizedDisplayItems}
+              leaderCode={attendeeDetails.unique_code || 'YOU'}
+              leaderName={attendeeDetails.name}
+              onChange={setTeamState}
+            />
 
-              <section className="rounded-lg border border-white/10 bg-white/[0.02]">
-                <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                  <h2 className="text-base font-semibold">Contact details</h2>
-                  <Link
-                    href="/profile"
-                    className="text-sm text-white/50 hover:text-white transition-colors"
-                  >
-                    Edit
-                  </Link>
+            {/* Bill */}
+            <article className="overflow-hidden rounded-xl border border-white/10 bg-[#121418] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.8)]">
+              <div className="h-1 bg-gradient-to-r from-orange-500 to-amber-400" />
+
+              {/* Bill header */}
+              <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 px-6 sm:px-10 pt-8 pb-7">
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/assets/logo.svg"
+                    alt="Dhanak"
+                    className="h-12 w-12 object-contain"
+                  />
+                  <div>
+                    <p className="text-lg font-semibold tracking-wide">Dhanak 2027</p>
+                    <p className="text-sm text-white/50">
+                      Indian Institute of Space Science and Technology
+                    </p>
+                  </div>
                 </div>
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 text-sm">
-                  <div className="min-w-0">
-                    <dt className="text-white/45">Name</dt>
-                    <dd className="mt-0.5 text-white truncate">
-                      {attendeeDetails.name || '—'}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-white/45">Email</dt>
-                    <dd className="mt-0.5 text-white truncate">
-                      {attendeeDetails.email || '—'}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-white/45">Phone</dt>
-                    <dd className="mt-0.5 text-white truncate">
-                      {attendeeDetails.phone || '—'}
-                    </dd>
-                  </div>
-                  {attendeeDetails.college && (
-                    <div className="min-w-0">
-                      <dt className="text-white/45">College</dt>
-                      <dd className="mt-0.5 text-white truncate">
-                        {attendeeDetails.college}
-                      </dd>
+                <div className="sm:text-right">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                    Order Summary
+                  </p>
+                  <dl className="mt-2 space-y-1 text-sm">
+                    <div className="flex sm:justify-end gap-3">
+                      <dt className="text-white/45">Date</dt>
+                      <dd className="text-white tabular-nums">{billDate}</dd>
                     </div>
+                    {attendeeDetails.unique_code && (
+                      <div className="flex sm:justify-end gap-3">
+                        <dt className="text-white/45">Dhanak ID</dt>
+                        <dd className="text-white font-mono">
+                          {attendeeDetails.unique_code}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="flex sm:justify-end gap-3">
+                      <dt className="text-white/45">Status</dt>
+                      <dd className="text-amber-400">Awaiting payment</dd>
+                    </div>
+                  </dl>
+                </div>
+              </header>
+
+              {/* Billed to */}
+              <section className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-white/10 px-6 sm:px-10 py-6">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                    Billed to
+                  </p>
+                  <p className="mt-2 text-sm font-medium text-white truncate">
+                    {attendeeDetails.name || '—'}
+                  </p>
+                  {attendeeDetails.college && (
+                    <p className="mt-0.5 text-sm text-white/60 truncate">
+                      {attendeeDetails.college}
+                    </p>
                   )}
-                </dl>
+                </div>
+                <div className="min-w-0 sm:text-right">
+                  <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/45">
+                    Contact
+                  </p>
+                  <p className="mt-2 text-sm text-white/80 truncate">
+                    {attendeeDetails.email || '—'}
+                  </p>
+                  <p className="mt-0.5 text-sm text-white/60 tabular-nums">
+                    {attendeeDetails.phone || '—'}
+                  </p>
+                </div>
               </section>
 
-              <section className="rounded-lg border border-white/10 bg-white/[0.02]">
-                <div className="border-b border-white/10 px-5 py-4">
-                  <h2 className="text-base font-semibold">Payment</h2>
+              {/* Line items */}
+              <section className="border-t border-white/10 px-6 sm:px-10 py-6">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-white/15 text-left text-xs uppercase tracking-[0.12em] text-white/45">
+                        <th className="py-3 pr-3 font-medium w-8">#</th>
+                        <th className="py-3 pr-3 font-medium">Description</th>
+                        <th className="py-3 px-3 font-medium text-center">Qty</th>
+                        <th className="py-3 px-3 font-medium text-right">Rate</th>
+                        <th className="py-3 pl-3 font-medium text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {normalizedDisplayItems.map((item, idx) => {
+                        const qty = Number(item.qty) || 1;
+                        const unit =
+                          typeof item.unitPrice === 'number' ? item.unitPrice : 0;
+                        const owned = registeredIds?.has(item.id);
+                        return (
+                          <tr
+                            key={item.key || item.id || idx}
+                            className="border-b border-white/[0.06] align-top"
+                          >
+                            <td className="py-4 pr-3 text-white/45 tabular-nums">
+                              {idx + 1}
+                            </td>
+                            <td className="py-4 pr-3">
+                              <p className="text-white">{item.title || item.id}</p>
+                              {(item.kind || owned) && (
+                                <p className="mt-0.5 text-xs text-white/45">
+                                  {item.kind
+                                    ? `${item.kind.charAt(0).toUpperCase()}${item.kind.slice(1)}`
+                                    : ''}
+                                  {item.kind && owned ? ' · ' : ''}
+                                  {owned ? (
+                                    <span className="text-amber-400">Already registered</span>
+                                  ) : null}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-4 px-3 text-center text-white/80 tabular-nums">
+                              {qty}
+                            </td>
+                            <td className="py-4 px-3 text-right text-white/80 tabular-nums whitespace-nowrap">
+                              {formatINR(unit)}
+                            </td>
+                            <td className="py-4 pl-3 text-right text-white tabular-nums whitespace-nowrap">
+                              {formatINR(unit * qty)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="px-5 py-4 space-y-4">
-                  <p className="text-sm text-white/60 leading-relaxed">
-                    You&apos;ll be redirected to TiQR Events, our ticketing partner,
-                    to complete your payment. Please complete it within 5 minutes.
-                    Your pass is issued automatically once the payment is confirmed.
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+
+                {/* Totals */}
+                <div className="mt-5 flex justify-end">
+                  <dl className="w-full sm:w-72 space-y-2.5 text-sm">
+                    <div className="flex justify-between text-white/65">
+                      <dt>Subtotal</dt>
+                      <dd className="tabular-nums">
+                        {formatINR(pricing.originalSubtotal)}
+                      </dd>
+                    </div>
+                    {pricing.appliedCombos.map((combo) => (
+                      <div
+                        key={combo.id}
+                        className="flex justify-between gap-3 text-emerald-400"
+                      >
+                        <dt className="truncate">{combo.name}</dt>
+                        <dd className="shrink-0 tabular-nums">
+                          −{formatINR(combo.savings)}
+                        </dd>
+                      </div>
+                    ))}
+                    <div className="flex justify-between items-baseline border-t border-white/15 pt-3">
+                      <dt className="font-medium text-white">Total payable</dt>
+                      <dd className="text-xl font-semibold text-orange-400 tabular-nums">
+                        {formatINR(totalAmount)}
+                      </dd>
+                    </div>
+                    <p className="text-right text-xs text-white/40">
+                      Inclusive of all charges
+                    </p>
+                  </dl>
+                </div>
+              </section>
+
+              {/* Payment */}
+              <footer className="border-t border-dashed border-white/15 bg-white/[0.015] px-6 sm:px-10 py-7 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-white">Payment</p>
+                    <p className="mt-1 text-sm text-white/55 leading-relaxed max-w-md">
+                      You&apos;ll be redirected to TiQR Events, our ticketing partner.
+                      Please complete the payment within 5 minutes. Your pass is
+                      issued automatically once payment is confirmed.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 sm:justify-end">
                     {[
                       { icon: Smartphone, label: 'UPI' },
-                      { icon: QrCode, label: 'UPI QR' },
+                      { icon: QrCode, label: 'QR' },
                       { icon: CreditCard, label: 'Cards' },
                       { icon: Building2, label: 'Net banking' },
                     ].map(({ icon: Icon, label }) => (
-                      <div
+                      <span
                         key={label}
-                        className="flex items-center gap-2 rounded-md border border-white/10 px-3 py-2.5 text-sm text-white/75"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-white/70"
                       >
-                        <Icon className="h-4 w-4 text-white/45" />
-                        <span>{label}</span>
-                      </div>
+                        <Icon className="h-3.5 w-3.5 text-white/45" />
+                        {label}
+                      </span>
                     ))}
                   </div>
                 </div>
-              </section>
-            </div>
 
-            {/* Right column: order summary + pay button */}
-            <div className="lg:col-span-5 lg:sticky lg:top-24">
-              <section className="rounded-lg border border-white/10 bg-white/[0.02]">
-                <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                  <h2 className="text-base font-semibold">Order summary</h2>
-                  <span className="text-sm text-white/45">
-                    {normalizedDisplayItems.length} item
-                    {normalizedDisplayItems.length > 1 ? 's' : ''}
-                  </span>
-                </div>
-
-                <ul className="divide-y divide-white/[0.06] px-5">
-                  {normalizedDisplayItems.map((item, idx) => {
-                    const qty = Number(item.qty) || 1;
-                    const unit =
-                      typeof item.unitPrice === 'number' ? item.unitPrice : 0;
-                    const owned = registeredIds?.has(item.id);
-                    return (
-                      <li
-                        key={item.key || item.id || idx}
-                        className="flex items-start justify-between gap-4 py-3.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm text-white">
-                            {item.title || item.id}
-                          </p>
-                          <p className="mt-0.5 text-xs text-white/45">
-                            Qty {qty}
-                            {item.kind ? ` · ${item.kind.charAt(0).toUpperCase()}${item.kind.slice(1)}` : ''}
-                            {owned ? ' · Already registered' : ''}
-                          </p>
-                        </div>
-                        <span className="text-sm text-white shrink-0 tabular-nums">
-                          {formatINR(unit * qty)}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                <div className="border-t border-white/10 px-5 py-4 space-y-2 text-sm">
-                  <div className="flex justify-between text-white/60">
-                    <span>Subtotal</span>
-                    <span className="tabular-nums">
-                      {formatINR(pricing.originalSubtotal)}
-                    </span>
+                {alreadyOwnedItems.length > 0 && (
+                  <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
+                    <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                    <p className="text-amber-100/85 leading-relaxed">
+                      You&apos;re already registered for{' '}
+                      {alreadyOwnedItems.map((i) => i.title || i.id).join(', ')}.
+                      Remove it from your cart to avoid paying twice.
+                    </p>
                   </div>
-                  {pricing.appliedCombos.map((combo) => (
-                    <div
-                      key={combo.id}
-                      className="flex justify-between gap-2 text-emerald-400"
-                    >
-                      <span className="truncate">{combo.name}</span>
-                      <span className="shrink-0 tabular-nums">
-                        −{formatINR(combo.savings)}
+                )}
+
+                {errorBanner && (
+                  <div className="rounded-md border border-red-500/30 bg-red-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
+                    <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                    <p className="text-red-100/85 leading-relaxed">{errorBanner}</p>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleProceedToTiqr}
+                  disabled={ctaDisabled}
+                  className="w-full flex items-center justify-center gap-2 rounded-lg bg-orange-500 px-5 py-3.5 text-[15px] font-semibold text-black hover:bg-orange-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {processing ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>{processStep || 'Redirecting…'}</span>
+                    </>
+                  ) : alreadyOwnedItems.length > 0 ? (
+                    <span>Remove registered items to continue</span>
+                  ) : !teamState.isAllTeamsValid ? (
+                    <span>Complete team details to continue</span>
+                  ) : (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      <span>
+                        {totalAmount === 0
+                          ? 'Confirm registration'
+                          : hasPendingSession && !isSessionExpired
+                            ? `Start new payment · ${formatINR(totalAmount)}`
+                            : `Proceed to pay ${formatINR(totalAmount)}`}
                       </span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between items-baseline pt-3 mt-1 border-t border-white/10">
-                    <span className="font-medium text-white">Total</span>
-                    <span className="text-lg font-semibold text-white tabular-nums">
-                      {formatINR(totalAmount)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="border-t border-white/10 px-5 py-5 space-y-4">
-                  {alreadyOwnedItems.length > 0 && (
-                    <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
-                      <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                      <p className="text-amber-100/85 leading-relaxed">
-                        You&apos;re already registered for{' '}
-                        {alreadyOwnedItems.map((i) => i.title || i.id).join(', ')}.
-                        Remove it from your cart to avoid paying twice.
-                      </p>
-                    </div>
+                    </>
                   )}
+                </button>
 
-                  {errorBanner && (
-                    <div className="rounded-md border border-red-500/30 bg-red-500/[0.06] p-3 flex items-start gap-2.5 text-sm">
-                      <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-                      <p className="text-red-100/85 leading-relaxed">
-                        {errorBanner}
-                      </p>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleProceedToTiqr}
-                    disabled={ctaDisabled}
-                    className="w-full flex items-center justify-center gap-2 rounded-md bg-orange-500 px-5 py-3 text-sm font-semibold text-black hover:bg-orange-400 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                <p className="text-center text-xs text-white/40 leading-relaxed">
+                  By continuing, you agree to our{' '}
+                  <Link
+                    href="/terms-and-conditions"
+                    className="text-white/60 underline-offset-2 hover:underline"
                   >
-                    {processing ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                        <span>{processStep || 'Redirecting…'}</span>
-                      </>
-                    ) : alreadyOwnedItems.length > 0 ? (
-                      <span>Remove registered items to continue</span>
-                    ) : !teamState.isAllTeamsValid ? (
-                      <span>Complete team details to continue</span>
-                    ) : (
-                      <>
-                        <Lock className="h-4 w-4" />
-                        <span>
-                          {totalAmount === 0
-                            ? 'Confirm registration'
-                            : hasPendingSession && !isSessionExpired
-                              ? `Start new payment · ${formatINR(totalAmount)}`
-                              : `Pay ${formatINR(totalAmount)}`}
-                        </span>
-                      </>
-                    )}
-                  </button>
+                    Terms
+                  </Link>
+                  ,{' '}
+                  <Link
+                    href="/privacy-policy"
+                    className="text-white/60 underline-offset-2 hover:underline"
+                  >
+                    Privacy
+                  </Link>
+                  ,{' '}
+                  <Link
+                    href="/refund-policy"
+                    className="text-white/60 underline-offset-2 hover:underline"
+                  >
+                    Refund
+                  </Link>{' '}
+                  and{' '}
+                  <Link
+                    href="/shipping-policy"
+                    className="text-white/60 underline-offset-2 hover:underline"
+                  >
+                    Delivery
+                  </Link>{' '}
+                  policies.
+                </p>
+              </footer>
+            </article>
 
-                  <p className="text-xs text-white/40 leading-relaxed">
-                    By continuing, you agree to our{' '}
-                    <Link
-                      href="/terms-and-conditions"
-                      className="text-white/60 underline-offset-2 hover:underline"
-                    >
-                      Terms
-                    </Link>
-                    ,{' '}
-                    <Link
-                      href="/privacy-policy"
-                      className="text-white/60 underline-offset-2 hover:underline"
-                    >
-                      Privacy
-                    </Link>
-                    ,{' '}
-                    <Link
-                      href="/refund-policy"
-                      className="text-white/60 underline-offset-2 hover:underline"
-                    >
-                      Refund
-                    </Link>{' '}
-                    and{' '}
-                    <Link
-                      href="/shipping-policy"
-                      className="text-white/60 underline-offset-2 hover:underline"
-                    >
-                      Delivery
-                    </Link>{' '}
-                    policies.
-                  </p>
-                </div>
-              </section>
-            </div>
+            <p className="flex items-center justify-center gap-1.5 text-xs text-white/40">
+              <Lock className="h-3.5 w-3.5" />
+              Payments are securely processed by TiQR Events
+            </p>
           </div>
         )}
       </div>

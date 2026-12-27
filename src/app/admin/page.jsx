@@ -1386,7 +1386,7 @@ function AdminDashboard({ session, onLogout }) {
                   className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
                     foodSort
                       ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
-                      : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                      : 'border-white/30 bg-white/[0.08] text-white/90 hover:border-orange-400/70 hover:bg-white/[0.12] hover:text-white'
                   }`}
                 >
                   <ArrowUpDown size={13} />
@@ -1399,7 +1399,7 @@ function AdminDashboard({ session, onLogout }) {
                   className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
                     dateSort !== 'default'
                       ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
-                      : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                      : 'border-white/30 bg-white/[0.08] text-white/90 hover:border-orange-400/70 hover:bg-white/[0.12] hover:text-white'
                   }`}
                 >
                   <CalendarCheck2 size={13} />
@@ -1414,7 +1414,7 @@ function AdminDashboard({ session, onLogout }) {
                   className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
                     paymentTimeSort
                       ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
-                      : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                      : 'border-white/30 bg-white/[0.08] text-white/90 hover:border-orange-400/70 hover:bg-white/[0.12] hover:text-white'
                   }`}
                 >
                   <CalendarClock size={13} />
@@ -1467,10 +1467,10 @@ function AdminDashboard({ session, onLogout }) {
                       key={key}
                       type="button"
                       onClick={() => toggleFilter(key)}
-                      className={`chip inline-flex items-center gap-1.5 transition-all ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.15em] transition-all ${
                         active
                           ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black font-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
-                          : ''
+                          : 'border-white/30 bg-white/[0.08] text-white/90 hover:border-orange-400/70 hover:bg-white/[0.12] hover:text-white'
                       }`}
                     >
                       <Icon size={12} />
@@ -1926,7 +1926,7 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
                   checkInSort === 'latest'
                     ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
-                    : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                    : 'border-white/30 bg-white/[0.08] text-white/90 hover:border-orange-400/70 hover:bg-white/[0.12] hover:text-white'
                 }`}
               >
                 <CalendarClock size={12} />
