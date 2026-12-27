@@ -244,6 +244,26 @@ function earliestStayDate(user) {
   return dates.slice().sort()[0];
 }
 
+// Most recent payment time (ms) for a paid registrant: the newest
+// items_paid[].recorded_at stamped by the TiQR webhook / save-registration,
+// falling back to the registration's updated_at. Unpaid registrants get 0 so
+// they sink to the bottom when sorting by recent payment.
+function lastPaymentTime(user) {
+  const reg = user.registration;
+  if (!reg || reg.payment_status !== 'paid') return 0;
+  const items = Array.isArray(reg.details?.items_paid) ? reg.details.items_paid : [];
+  let latest = 0;
+  for (const it of items) {
+    const t = Date.parse(it?.recorded_at || '');
+    if (Number.isFinite(t) && t > latest) latest = t;
+  }
+  if (!latest) {
+    const t = Date.parse(reg.updated_at || reg.created_at || '');
+    latest = Number.isFinite(t) ? t : 0;
+  }
+  return latest;
+}
+
 function foodBreakdown(users) {
   const counts = { breakfast: 0, lunch: 0, dinner: 0 };
   for (const u of users) {
@@ -533,6 +553,8 @@ function AdminDashboard({ session, onLogout }) {
   // top (still earliest-date-first among themselves), rather than the old
   // plain boolean "sort by earliest date" toggle.
   const [dateSort, setDateSort] = useState('default');
+  // When on, registrants who paid most recently are shown first.
+  const [paymentTimeSort, setPaymentTimeSort] = useState(false);
   const cycleDateSort = () => {
     setDateSort((cur) => {
       if (cur === 'default') return STAY_DATES[0]?.id || 'default';
@@ -815,8 +837,11 @@ function AdminDashboard({ session, onLogout }) {
         })
         .map(({ u }) => u);
     }
+    if (paymentTimeSort) {
+      list = list.slice().sort((a, b) => lastPaymentTime(b) - lastPaymentTime(a));
+    }
     return list;
-  }, [users, search, eventSearch, activeFilters, foodSort, dateSort, catalogVersion]);
+  }, [users, search, eventSearch, activeFilters, foodSort, dateSort, paymentTimeSort, catalogVersion]);
 
   const filterCounts = useMemo(() => {
     const counts = {};
@@ -1384,6 +1409,19 @@ function AdminDashboard({ session, onLogout }) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setPaymentTimeSort((v) => !v)}
+                  title="Show registrants who paid most recently at the top"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
+                    paymentTimeSort
+                      ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
+                      : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                  }`}
+                >
+                  <CalendarClock size={13} />
+                  {paymentTimeSort ? 'Sort: Recent Payments First' : 'Sort: Payment Time'}
+                </button>
+                <button
+                  type="button"
                   onClick={exportRegistrants}
                   title="Download the currently searched/filtered registrants as an Excel file"
                   className="inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-gradient-to-r from-orange-500 to-amber-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 transition-colors hover:border-orange-400 hover:bg-gradient-to-r from-orange-500 to-amber-500/20"
@@ -1633,6 +1671,8 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
   const [result, setResult] = useState(null); // { loading } | { error } | { data, already, viewOnly }
   const [manualCode, setManualCode] = useState('');
   const [checkedInSearch, setCheckedInSearch] = useState('');
+  // 'latest' = most recent check-ins on top (default), 'oldest' = reverse.
+  const [checkInSort, setCheckInSort] = useState('latest');
   const [rawTeams, setRawTeams] = useState([]);
   const [teamNameByCode, setTeamNameByCode] = useState({});
 
@@ -1745,7 +1785,11 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
 
   const checkedIn = (users || [])
     .filter((u) => u.checked_in_at)
-    .sort((a, b) => new Date(b.checked_in_at) - new Date(a.checked_in_at));
+    .sort((a, b) =>
+      checkInSort === 'oldest'
+        ? new Date(a.checked_in_at) - new Date(b.checked_in_at)
+        : new Date(b.checked_in_at) - new Date(a.checked_in_at)
+    );
 
   const visibleCheckedIn = checkedInSearch.trim()
     ? checkedIn.filter((u) => {
@@ -1874,15 +1918,30 @@ function CheckInPanel({ session, pushToast, users, onCheckedIn }) {
             <CalendarCheck2 size={12} /> Checked In ({checkedIn.length}) · Click any attendee to view full profile
           </p>
           {checkedIn.length > 0 && (
-            <div className="relative">
-              <Search size={12} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35" />
-              <input
-                type="text"
-                value={checkedInSearch}
-                onChange={(e) => setCheckedInSearch(e.target.value)}
-                placeholder="Search name, DHN-ID, or team…"
-                className="w-56 rounded-full border border-white/15 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-white/35 outline-none focus:border-orange-500/50"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCheckInSort((s) => (s === 'latest' ? 'oldest' : 'latest'))}
+                title="Toggle check-in time order"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] transition-colors ${
+                  checkInSort === 'latest'
+                    ? 'border-orange-400 bg-gradient-to-r from-orange-500 to-amber-500 text-black shadow-[0_0_18px_rgba(255,87,34,0.55)] ring-2 ring-orange-500/70'
+                    : 'border-white/10 bg-white/[0.02] text-white/50 hover:border-white/25 hover:text-white/80'
+                }`}
+              >
+                <CalendarClock size={12} />
+                {checkInSort === 'latest' ? 'Sort: Recent First' : 'Sort: Oldest First'}
+              </button>
+              <div className="relative">
+                <Search size={12} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35" />
+                <input
+                  type="text"
+                  value={checkedInSearch}
+                  onChange={(e) => setCheckedInSearch(e.target.value)}
+                  placeholder="Search name, DHN-ID, or team…"
+                  className="w-56 rounded-full border border-white/15 bg-black/40 pl-8 pr-3 py-1.5 text-xs text-white placeholder-white/35 outline-none focus:border-orange-500/50"
+                />
+              </div>
             </div>
           )}
         </div>
