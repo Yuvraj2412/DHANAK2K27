@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import ChunkyImage from '../components/ChunkyImage';
@@ -9,7 +10,7 @@ import { Check, ShoppingCart, Minus, Plus, Truck, Ruler, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import useProfile from '../hooks/useProfile';
-import { MERCH_ITEMS, MERCH_REVEAL_VIDEO, ticketFor } from './merchData';
+import { MERCH_CLOSED, MERCH_ITEMS, MERCH_REVEAL_VIDEO, ticketFor } from './merchData';
 import { getCostMap } from '@/lib/ticketStore';
 import { showCartToast } from '@/lib/cartToast';
 import useBodyScrollLock from '../hooks/useBodyScrollLock';
@@ -422,7 +423,53 @@ function MERCH_SIZES(item) {
   return item.sizes;
 }
 
+function ClosedMerchNotice() {
+  return (
+    <section className="mb-14">
+      <p className="section-eyebrow mb-2">Merch</p>
+      <h2 className="section-heading mb-6 text-2xl sm:text-3xl">
+        Official DHANAK 2027 Merch
+      </h2>
+
+      <div className="glass-card rounded-2xl border border-orange-500/25 p-6 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2 max-w-xl">
+            <p className="text-lg font-semibold text-white">
+              We have closed the merch
+            </p>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              New merch is loading — stay tuned!
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full border border-amber-300/35 bg-amber-300/10 px-3.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200">
+            Closed
+          </span>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-white/10 pt-5">
+          <Link href="/workshop" className="btn-primary text-xs">
+            Browse Workshops
+          </Link>
+          <Link
+            href="/events"
+            className="text-xs font-bold uppercase tracking-[0.18em] text-orange-400 hover:underline"
+          >
+            Browse Events →
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function MerchSection() {
+  if (MERCH_CLOSED) {
+    return <ClosedMerchNotice />;
+  }
+  return <ActiveMerchSection />;
+}
+
+function ActiveMerchSection() {
   const { user } = useAuth();
   const { addItem, hasItem } = useCart();
   const { profile, save } = useProfile();

@@ -16,6 +16,7 @@ import useCapacity from "@/app/hooks/useCapacity";
 import { showCartToast } from "@/lib/cartToast";
 import { parsePriceLabel } from "@/lib/parsePriceLabel";
 import { isProfileComplete, promptProfileCompletion } from "@/lib/profileCompletion";
+import { MERCH_CLOSED } from "@/app/accommodation/merchData";
 import EvergreenCountdown from "@/app/components/EvergreenCountdown";
 import TeamReminderModal from "@/app/components/TeamReminderModal";
 import { supabase } from "@/lib/supabaseClient";
@@ -505,7 +506,7 @@ export default function EventFullDetail({ id: propId }) {
     // Navigating away mid-request aborts the in-flight cart upsert (surfaces
     // as a "Failed to fetch" console error) — wait for it to land first.
     await addItem(toCartItem());
-    const hasMerch = items.some((i) => i.kind === "merch") || isPaidFor("merch-tshirt");
+    const hasMerch = MERCH_CLOSED || items.some((i) => i.kind === "merch") || isPaidFor("merch-tshirt");
     if (hasMerch) {
       showCartToast("Added to cart");
     } else {

@@ -2,6 +2,8 @@ import { getTicketId, getTicketCost } from '@/lib/ticketStore';
 
 const SIZES = ['S', 'M', 'L', 'XL', '2XL'];
 
+export const MERCH_CLOSED = true;
+
 export const MERCH_ITEMS = [
   {
     id: 'merch-tshirt',

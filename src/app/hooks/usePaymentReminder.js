@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useCart } from "../context/CartContext";
+import { MERCH_CLOSED } from "../accommodation/merchData";
 
 /**
  * Gates a checkout action behind a one-time reminder popup for merch /
@@ -12,7 +13,7 @@ export default function usePaymentReminder() {
   const { items } = useCart();
   const [pendingProceed, setPendingProceed] = useState(null);
 
-  const missingMerch = !items.some((i) => i.kind === "merch");
+  const missingMerch = !MERCH_CLOSED && !items.some((i) => i.kind === "merch");
   const missingAccommodation = !items.some((i) => i.kind === "accommodation");
   // Only nudge about food if the user has accommodation in the cart —
   // food add-ons are meant to go alongside a stay, not standalone.
